@@ -156,6 +156,7 @@ public partial class MainWindow : Window
         TitleText.Text = "Today";
         SubText.Text = DateTime.Now.ToString("dddd, MMMM d");
         RefreshFooter();
+        Dispatcher.InvokeAsync(UpdateMoreHints, DispatcherPriority.Loaded);
     }
 
     public void ShowHistory()
@@ -196,6 +197,59 @@ public partial class MainWindow : Window
         }
         HistoryList.ItemsSource = rows;
         HistoryEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Dispatcher.InvokeAsync(UpdateMoreHints, DispatcherPriority.Loaded);
+    }
+
+    // ---------- "more above / below" hints ----------
+
+    ScrollViewer? ActiveScroller => _historyMode ? HistoryScroll : TodayView;
+
+    void View_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        // Text boxes have scroll viewers of their own; only the list's matters.
+        if (ReferenceEquals(e.OriginalSource, ActiveScroller)) UpdateMoreHints();
+    }
+
+    /// <summary>Shows the fade + arrow at each edge that has more content to scroll to.</summary>
+    internal void UpdateMoreHints()
+    {
+        var sv = ActiveScroller;
+        SetHint(MoreAbove, sv != null && sv.VerticalOffset > 1);
+        SetHint(MoreBelow, sv != null && sv.VerticalOffset < sv.ScrollableHeight - 1);
+    }
+
+    void SetHint(FrameworkElement hint, bool show)
+    {
+        if (hint.IsHitTestVisible == show) return;
+        hint.IsHitTestVisible = show;
+        if (!IsVisible) // offscreen (screenshots): no animation, just the end state
+        {
+            hint.BeginAnimation(OpacityProperty, null);
+            hint.Opacity = show ? 1 : 0;
+            return;
+        }
+        hint.BeginAnimation(OpacityProperty, new DoubleAnimation(show ? 1 : 0, TimeSpan.FromMilliseconds(150)));
+    }
+
+    void MoreAbove_Click(object sender, RoutedEventArgs e) => ScrollPage(-1);
+
+    void MoreBelow_Click(object sender, RoutedEventArgs e) => ScrollPage(+1);
+
+    /// <summary>Smoothly scrolls about 80% of a screen up (-1) or down (+1).</summary>
+    void ScrollPage(int direction)
+    {
+        if (ActiveScroller is not { } sv) return;
+        var from = sv.VerticalOffset;
+        var to = Math.Clamp(from + direction * sv.ViewportHeight * 0.8, 0, sv.ScrollableHeight);
+        var start = DateTime.UtcNow;
+        EventHandler? frame = null;
+        frame = (_, _) =>
+        {
+            var t = Math.Min(1, (DateTime.UtcNow - start).TotalMilliseconds / 220);
+            sv.ScrollToVerticalOffset(from + (to - from) * (1 - Math.Pow(1 - t, 3))); // ease-out
+            if (t >= 1) CompositionTarget.Rendering -= frame;
+        };
+        CompositionTarget.Rendering += frame;
     }
 
     /// <summary>Drops the History rows so their UI can be collected while it isn't shown.</summary>

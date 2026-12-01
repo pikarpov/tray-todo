@@ -14,7 +14,7 @@
          can't be styled. -->
     <ContextMenu x:Key="SpellMenu"/>
   </Window.Resources>
-  <Grid>
+  <Grid ScrollViewer.ScrollChanged="View_ScrollChanged">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
@@ -173,6 +173,37 @@
           </DataTemplate>
         </ItemsControl.Resources>
       </ItemsControl>
+    </Grid>
+
+    <!-- "More above / below" hints: the list fades out at an edge that has more to scroll to,
+         with a small arrow that scrolls about a screen that way. Only the arrow takes clicks. -->
+    <Grid x:Name="MoreAbove" Grid.Row="1" VerticalAlignment="Top" Height="44" Opacity="0" IsHitTestVisible="False">
+      <Border Background="{DynamicResource Bg}" IsHitTestVisible="False">
+        <Border.OpacityMask>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#F0000000" Offset="0"/>
+            <GradientStop Color="#A0000000" Offset="0.45"/>
+            <GradientStop Color="Transparent" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.OpacityMask>
+      </Border>
+      <Button Style="{StaticResource IconButton}" Content="&#xE70E;" Width="32" Height="20" FontSize="11"
+              HorizontalAlignment="Center" VerticalAlignment="Top" ToolTip="More tasks above"
+              Click="MoreAbove_Click"/>
+    </Grid>
+    <Grid x:Name="MoreBelow" Grid.Row="1" VerticalAlignment="Bottom" Height="44" Opacity="0" IsHitTestVisible="False">
+      <Border Background="{DynamicResource Bg}" IsHitTestVisible="False">
+        <Border.OpacityMask>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="Transparent" Offset="0"/>
+            <GradientStop Color="#A0000000" Offset="0.55"/>
+            <GradientStop Color="#F0000000" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.OpacityMask>
+      </Border>
+      <Button Style="{StaticResource IconButton}" Content="&#xE70D;" Width="32" Height="20" FontSize="11"
+              HorizontalAlignment="Center" VerticalAlignment="Bottom" ToolTip="More tasks below"
+              Click="MoreBelow_Click"/>
     </Grid>
 
     <!-- Floating copy of the row being dragged -->

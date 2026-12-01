@@ -24,6 +24,9 @@ static class Screenshot
         RenderOne(Path.Combine(dir, "popup-dark.png"), light: false, accent: 0x60CDFF);
         RenderOne(Path.Combine(dir, "popup-light.png"), light: true, accent: 0x005FB8);
         RenderOne(Path.Combine(dir, "history-dark.png"), light: false, accent: 0x60CDFF, history: true);
+        RenderOne(Path.Combine(dir, "many-dark.png"), light: false, accent: 0x60CDFF, many: true);
+        RenderOne(Path.Combine(dir, "many-light.png"), light: true, accent: 0x005FB8, many: true);
+        RenderOne(Path.Combine(dir, "many-middle.png"), light: false, accent: 0x60CDFF, many: true, scrollTo: 90);
         foreach (var closed in new[] { false, true })
         {
             var png = new PngBitmapEncoder();
@@ -33,7 +36,7 @@ static class Screenshot
         }
     }
 
-    static void RenderOne(string path, bool light, uint accent, bool history = false)
+    static void RenderOne(string path, bool light, uint accent, bool history = false, bool many = false, double scrollTo = 0)
     {
         Theme.Apply(light, accent);
 
@@ -63,6 +66,8 @@ static class Screenshot
             store.TodayItems.Add(new TaskItem { Text = "Item 3", Done = true });
             store.TodayItems.Add(new TaskItem { Text = "Item 4" });
             store.TodayItems.Add(new TaskItem { Text = "Item 5" });
+            if (many)
+                for (var i = 6; i <= 14; i++) store.TodayItems.Add(new TaskItem { Text = $"Item {i}" });
         }
 
         var win = new MainWindow(store);
@@ -99,6 +104,13 @@ static class Screenshot
 
         root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         root.Arrange(new Rect(root.DesiredSize));
+        root.UpdateLayout();
+        if (scrollTo > 0)
+        {
+            ((ScrollViewer)win.FindName("TodayView")).ScrollToVerticalOffset(scrollTo);
+            root.UpdateLayout();
+        }
+        win.UpdateMoreHints(); // normally driven by scroll events after layout
         root.UpdateLayout();
 
         var w = root.DesiredSize.Width;
