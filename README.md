@@ -14,7 +14,12 @@ like the Wi-Fi and volume flyouts. Type your tasks and tick them off. Click away
 - **Daily rollover:** unfinished tasks move to the next day. Finished ones stay crossed off under the day you did them.
 - **History:** finished tasks grouped by date. Untick one to bring it back.
 - **Native look:** follows Windows light/dark mode and your accent color.
-- **Spell check:** uses the Windows spell checker. "Add to dictionary" saves to your Windows dictionary.
+- **Spell check:** built on the Windows spell checker, so it uses the same languages and dictionaries as the rest of Windows.
+  - Misspelled words are underlined. Right-click one for suggestions.
+  - **Add to dictionary** saves a word, such as a company or product name, to your Windows user dictionary.
+    Other apps that use the Windows spell checker share that dictionary.
+  - **Ignore all** skips a word until the app restarts.
+  - Each task's language is picked automatically: Russian if it contains Cyrillic, otherwise your Windows display language.
 - **Plain-text storage:** tasks are saved in `%APPDATA%\TrayTodo\tasks.md` as Markdown checklists, so you can read, edit or sync them.
 - **Startup:** starts with Windows and is listed in the Start menu.
 
