@@ -68,7 +68,10 @@ public partial class MainWindow : Window
         _saveTimer.Stop();
 
         SourceInitialized += (_, _) => Native.StylePopup(this);
-        Deactivated += (_, _) => HidePopup();
+        Deactivated += (_, _) =>
+        {
+            if (!Pinned) HidePopup(); // a pinned popup stays open, on top, while you work elsewhere
+        };
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(Reposition);
     }
 
@@ -905,6 +908,21 @@ public partial class MainWindow : Window
         if ((sender as FrameworkElement)?.DataContext is not TaskItem item) return;
         Items.Remove(item);
         EnsureTrailingEmpty();
+    }
+
+    // ---------- pin ----------
+
+    /// <summary>Stays open (and on top) when clicking elsewhere; Esc or the tray icon still close it. Until unpinned or the app restarts.</summary>
+    internal bool Pinned { get; private set; }
+
+    void Pin_Click(object sender, RoutedEventArgs e) => SetPinned(!Pinned);
+
+    internal void SetPinned(bool pinned)
+    {
+        Pinned = pinned;
+        PinButton.ToolTip = pinned ? "Unpin (close when clicking elsewhere)" : "Keep open on top";
+        if (pinned) PinButton.SetResourceReference(ForegroundProperty, "Accent");
+        else PinButton.ClearValue(ForegroundProperty);
     }
 
     void History_Click(object sender, RoutedEventArgs e)

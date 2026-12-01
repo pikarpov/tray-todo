@@ -15,6 +15,7 @@ like the Wi-Fi and volume flyouts. Type your tasks and tick them off. Click away
 - **Nothing hidden:** when a long list has more above or below, the edge fades out with a small arrow you can click to scroll.
 - **Daily rollover:** unfinished tasks move to the next day. Finished ones stay crossed off under the day you did them.
 - **History:** finished tasks grouped by date. Untick one to bring it back.
+- **Pin:** the pin button keeps the popup open on top while you work in other windows. Esc or the tray icon still closes it.
 - **Native look:** follows Windows light/dark mode and your accent color.
 - **Spell check:** built on the Windows spell checker, so it uses the same languages and dictionaries as the rest of Windows.
   - Misspelled words are underlined. Right-click one for suggestions.

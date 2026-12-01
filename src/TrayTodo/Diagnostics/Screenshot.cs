@@ -23,6 +23,8 @@ static class Screenshot
         Directory.CreateDirectory(dir);
         RenderOne(Path.Combine(dir, "popup-dark.png"), light: false, accent: 0x60CDFF);
         RenderOne(Path.Combine(dir, "popup-light.png"), light: true, accent: 0x005FB8);
+        RenderOne(Path.Combine(dir, "popup-pinned-dark.png"), light: false, accent: 0x60CDFF, pinned: true);
+        RenderOne(Path.Combine(dir, "popup-pinned-light.png"), light: true, accent: 0x005FB8, pinned: true);
         RenderOne(Path.Combine(dir, "history-dark.png"), light: false, accent: 0x60CDFF, history: true);
         RenderOne(Path.Combine(dir, "many-dark.png"), light: false, accent: 0x60CDFF, many: true);
         RenderOne(Path.Combine(dir, "many-light.png"), light: true, accent: 0x005FB8, many: true);
@@ -36,7 +38,7 @@ static class Screenshot
         }
     }
 
-    static void RenderOne(string path, bool light, uint accent, bool history = false, bool many = false, double scrollTo = 0)
+    static void RenderOne(string path, bool light, uint accent, bool history = false, bool many = false, double scrollTo = 0, bool pinned = false)
     {
         Theme.Apply(light, accent);
 
@@ -71,6 +73,7 @@ static class Screenshot
         }
 
         var win = new MainWindow(store);
+        if (pinned) win.SetPinned(true);
         if (tmp != null) File.Delete(tmp);
         if (history) win.ShowHistory(); else win.ShowToday();
         var content = (UIElement)win.Content;

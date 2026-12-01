@@ -29,6 +29,8 @@
         <TextBlock x:Name="SubText" FontSize="12" Foreground="{DynamicResource FgMuted}" Margin="0,1,0,0"/>
       </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+        <Button x:Name="PinButton" Style="{StaticResource IconButton}" Content="&#xE718;"
+                ToolTip="Keep open on top" Click="Pin_Click"/>
         <Button x:Name="HistoryButton" Style="{StaticResource IconButton}" Content="&#xE81C;"
                 ToolTip="History" Click="History_Click"/>
         <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;"
