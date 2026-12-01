@@ -105,6 +105,7 @@ public partial class MainWindow : Window
             EndDrag();       // a drag in progress still lands where it was dropped,
             DisposeOverlay(); // but without the glide
             _hintCache.Clear(); // drag-only images: don't keep them while idle
+            DragGhost.Trim();   // but one ghost shadow (~130 KB): the next grab is then as cheap as the last
             PruneEmpty();
             SaveNow();
             LastHiddenUtc = DateTime.UtcNow;
@@ -623,7 +624,6 @@ public partial class MainWindow : Window
 
     TaskItem? _dragItem;
     DragOverlay? _overlay;
-    const double GhostPad = 24; // room around the row for the baked-in shadow
 
     void Grip_MouseDown(object sender, MouseButtonEventArgs e)
     {
@@ -634,7 +634,7 @@ public partial class MainWindow : Window
 
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
         int Px(double dip) => (int)Math.Round(dip * scale);
-        var ghostImage = MakeGhostBitmap(row, out _);
+        var ghostImage = MakeGhost(row);
 
         _dragItem = item;
         var setup = LiftForDrag(item, row);
@@ -643,10 +643,10 @@ public partial class MainWindow : Window
         var view = TodayView.PointToScreen(new Point(0, 0));
         var rowScreen = row.PointToScreen(new Point(0, 0));
         Native.GetCursorPos(out var cursor);
-        var pad = Px(GhostPad);
+        var pad = Px(DragGhost.Pad);
         var ghost = new DragOverlay.Ghost
         {
-            Pixels = Pixels(ghostImage), Width = ghostImage.PixelWidth, Height = ghostImage.PixelHeight,
+            Pixels = ghostImage.Pixels, Width = ghostImage.Width, Height = ghostImage.Height,
             X = (int)Math.Round(rowScreen.X) - pad, Y = (int)Math.Round(rowScreen.Y) - pad,
             Pad = pad, Grab = cursor.Y - (int)Math.Round(rowScreen.Y),
         };
@@ -727,7 +727,7 @@ public partial class MainWindow : Window
     internal DragSnapshot? CurrentDragSnapshot => _snapshot;
 
     /// <summary>Keeps the list rendered a screen beyond the view each way, as the drag scrolls it.</summary>
-    void PrefetchAround(int scrollPx)
+    internal void PrefetchAround(int scrollPx)
     {
         if (_snapshot == null) return;
         var view = (int)Math.Round(TodayView.ViewportHeight * VisualTreeHelper.GetDpi(this).DpiScaleY);
@@ -747,48 +747,16 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// A lifted snapshot of the row (without its delete button) with its shadow baked in, in device
-    /// pixels, premultiplied BGRA. Includes <see cref="GhostPad"/> on every side for the shadow.
+    /// pixels, premultiplied BGRA. Includes <see cref="DragGhost.Pad"/> on every side for the shadow.
     /// </summary>
-    internal BitmapSource MakeGhostBitmap(FrameworkElement row, out double rowHeight)
+    static DragGhost.Image MakeGhost(FrameworkElement row)
     {
         var del = (row as ContentPresenter)?.ContentTemplate?.FindName("del", (ContentPresenter)row) as UIElement;
         del?.SetCurrentValue(VisibilityProperty, Visibility.Hidden);
         row.UpdateLayout();
-
-        var dpi = VisualTreeHelper.GetDpi(row);
-        double w = row.ActualWidth, h = row.ActualHeight;
-        var bmp = new RenderTargetBitmap(
-            Math.Max(1, (int)Math.Ceiling(w * dpi.DpiScaleX)), Math.Max(1, (int)Math.Ceiling(h * dpi.DpiScaleY)),
-            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-        // Draw through a VisualBrush so the row's offset in its parent doesn't shift the image.
-        var dv = new DrawingVisual();
-        using (var dc = dv.RenderOpen())
-            dc.DrawRectangle(new VisualBrush(row), null, new Rect(0, 0, w, h));
-        bmp.Render(dv);
+        var snapshot = DragGhost.Snapshot(row);
         del?.InvalidateProperty(VisibilityProperty); // let the hover trigger own it again
-
-        // Compose card + shadow once, offscreen.
-        var card = new Border
-        {
-            Width = w,
-            Height = h,
-            Margin = new Thickness(GhostPad),
-            CornerRadius = new CornerRadius(6),
-            Background = new ImageBrush(bmp),
-            Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Direction = 270, Opacity = 0.3 },
-        };
-        var host = new Grid { Children = { card } };
-        double fw = w + 2 * GhostPad, fh = h + 2 * GhostPad;
-        host.Measure(new Size(fw, fh));
-        host.Arrange(new Rect(0, 0, fw, fh));
-        var baked = new RenderTargetBitmap(
-            (int)Math.Ceiling(fw * dpi.DpiScaleX), (int)Math.Ceiling(fh * dpi.DpiScaleY),
-            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-        baked.Render(host);
-        baked.Freeze();
-
-        rowHeight = h;
-        return baked;
+        return DragGhost.Bake(snapshot, row.ActualWidth, row.ActualHeight, VisualTreeHelper.GetDpi(row));
     }
 
     readonly Dictionary<FrameworkElement, (bool Light, int Width, int Height, int[] Pixels)> _hintCache = new();
