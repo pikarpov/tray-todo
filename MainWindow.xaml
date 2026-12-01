@@ -8,6 +8,9 @@
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         PreviewKeyDown="Window_PreviewKeyDown">
+  <Window.Resources>
+    <local:TextLanguageConverter x:Key="TextLanguage"/>
+  </Window.Resources>
   <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
@@ -72,7 +75,8 @@
                              IsHitTestVisible="False"/>
                   <TextBox x:Name="text" Grid.Column="2" Style="{StaticResource TaskText}"
                            Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
-                           PreviewKeyDown="Task_PreviewKeyDown" TextChanged="Task_TextChanged"
+                           Language="{Binding Text, Converter={StaticResource TextLanguage}, ConverterCulture=en-US}"
+                           PreviewKeyDown="Task_PreviewKeyDown"
                            ContextMenuOpening="Task_ContextMenuOpening">
                     <!-- Our own menu (styled in App.xaml); WPF's built-in spell-check menu can't be styled. -->
                     <TextBox.ContextMenu>

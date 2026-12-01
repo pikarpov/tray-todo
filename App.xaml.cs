@@ -24,6 +24,17 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // WPF tags all text as en-US unless told otherwise, which also picks the spell-check
+        // dictionary. Use the Windows display language instead. Must run before any element exists.
+        FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),
+            new FrameworkPropertyMetadata(XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.IetfLanguageTag)));
+
+        if (e.Args.Length == 2 && e.Args[0] == "--spell-test")
+        {
+            SpellTest.Run(e.Args[1]); // shuts down when done
+            return;
+        }
+
         if (e.Args.Length == 2 && e.Args[0] == "--render-screenshot")
         {
             Screenshot.Render(e.Args[1]);
@@ -42,11 +53,6 @@ public partial class App : Application
         }
 
         System.Windows.Forms.Application.EnableVisualStyles();
-
-        // WPF tags all text as en-US unless told otherwise, which also picks the spell-check
-        // dictionary. Use the Windows display language instead. Must run before any element exists.
-        FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),
-            new FrameworkPropertyMetadata(XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.IetfLanguageTag)));
 
         Theme.Apply();
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;

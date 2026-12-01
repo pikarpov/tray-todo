@@ -275,7 +275,7 @@ public partial class MainWindow : Window
         }, DispatcherPriority.Loaded);
     }
 
-    static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
+    internal static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
         {
@@ -424,19 +424,6 @@ public partial class MainWindow : Window
         }
     }
 
-    static readonly XmlLanguage DefaultLanguage = XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.IetfLanguageTag);
-    static readonly XmlLanguage Russian = XmlLanguage.GetLanguage("ru-RU"); // full tag: the Windows speller wants it
-
-    /// <summary>
-    /// Spell check runs in one language per text box, so pick it per task: Cyrillic means Russian,
-    /// otherwise the Windows display language.
-    /// </summary>
-    void Task_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (sender is not TextBox tb) return;
-        var lang = tb.Text.Any(c => c is >= '\u0400' and <= '\u04FF') ? Russian : DefaultLanguage;
-        if (!Equals(tb.Language, lang)) tb.Language = lang;
-    }
 
         /// <summary>
     /// Right-click menu for spelling only: suggestions for the misspelled word under the cursor and
@@ -503,6 +490,8 @@ public partial class MainWindow : Window
             SpellCheck.SetIsEnabled(box, true);
         }
     }
+
+    internal DependencyObject? TaskListContainer(TaskItem item) => TaskList.ItemContainerGenerator.ContainerFromItem(item);
 
     // ---------- drag to reorder ----------
     //
