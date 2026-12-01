@@ -402,7 +402,7 @@ public partial class MainWindow : Window
     }
 
     static readonly XmlLanguage DefaultLanguage = XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.IetfLanguageTag);
-    static readonly XmlLanguage Russian = XmlLanguage.GetLanguage("ru");
+    static readonly XmlLanguage Russian = XmlLanguage.GetLanguage("ru-RU"); // full tag: the Windows speller wants it
 
     /// <summary>
     /// Spell check runs in one language per text box, so pick it per task: Cyrillic means Russian,
@@ -448,7 +448,19 @@ public partial class MainWindow : Window
                 any = true;
             }
             if (!any) menu.Items.Add(new MenuItem { Header = "No suggestions", IsEnabled = false });
+            var start = tb.GetSpellingErrorStart(index);
+            var word = start >= 0 ? tb.Text.Substring(start, tb.GetSpellingErrorLength(index)) : "";
+            var lang = tb.Language.IetfLanguageTag;
+
             menu.Items.Add(new Separator());
+            var add = new MenuItem { Header = "Add to dictionary", ToolTip = $"Adds \u201c{word}\u201d to your Windows dictionary ({lang})" };
+            add.Click += (_, _) =>
+            {
+                WindowsDictionary.Add(word, lang);
+                error.IgnoreAll(); // immediate effect even if the Windows call failed
+                RecheckSpelling();
+            };
+            menu.Items.Add(add);
             menu.Items.Add(new MenuItem { Header = "Ignore all", Command = EditingCommands.IgnoreSpellingError, CommandTarget = tb });
         }
         else
@@ -457,7 +469,19 @@ public partial class MainWindow : Window
         }
     }
 
-        void Blank_MouseDown(object sender, MouseButtonEventArgs e)
+        /// <summary>Re-runs spell check on every task so a newly added dictionary word clears everywhere.</summary>
+    void RecheckSpelling()
+    {
+        foreach (var item in Items)
+        {
+            if (TaskList.ItemContainerGenerator.ContainerFromItem(item) is not DependencyObject c) continue;
+            if (FindChild<TextBox>(c) is not { } box) continue;
+            SpellCheck.SetIsEnabled(box, false);
+            SpellCheck.SetIsEnabled(box, true);
+        }
+    }
+
+    void Blank_MouseDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
         EnsureTrailingEmpty(); // clicking below the list starts a new task

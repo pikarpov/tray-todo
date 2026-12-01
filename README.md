@@ -12,7 +12,7 @@ popup opens above the clock with today's tasks. Click anywhere else and it hides
 - **New lines:** `Enter` or a click below the list starts a new task. No extra blank line appears while you type.
 - **Startup:** the app starts with Windows (toggle in the right-click menu). It also adds a "Tray Todo" Start menu entry, so you can launch it from Windows search; launching it while it runs opens the popup.
 - **Look:** follows Windows light/dark mode and your accent color, and updates live when either changes.
-- **Spell check:** uses the Windows spell checker. Right-click an underlined word for suggestions. Tasks containing Cyrillic are checked as Russian, everything else in the Windows display language.
+- **Spell check:** uses the Windows spell checker. Right-click an underlined word for suggestions. Tasks containing Cyrillic are checked as Russian, everything else in the Windows display language. "Add to dictionary" saves the word to your Windows user dictionary (`%APPDATA%\Microsoft\Spelling\<lang>\default.dic`), shared with other apps that use the Windows spell checker.
 
 ## Keys
 
