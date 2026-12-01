@@ -41,6 +41,7 @@ sealed class DragOverlay : IDisposable
     readonly Action<int> _onScroll;
     readonly DragStats? _stats;
     readonly Func<int>? _cursorY;
+    readonly Action? _onShown;
     readonly object _sync = new();
     volatile bool _stop;
     volatile bool _dropped;
@@ -56,10 +57,11 @@ sealed class DragOverlay : IDisposable
     /// <param name="scale">Device pixels per DIP.</param>
     /// <param name="onScroll">Called on the UI thread with the overlay's scroll position (px), so the real list keeps up underneath.</param>
     /// <param name="cursorY">Where the pointer is (screen y, device px), asked once per frame on the overlay thread; the real cursor by default (the bench scripts it).</param>
+    /// <param name="onShown">Called on the UI thread once the overlay is on screen.</param>
     public DragOverlay(DragListRenderer.Setup list, int x, int y, double scale, Ghost ghost, Action<int> onScroll, DragStats? stats,
-        Func<int>? cursorY = null)
+        Func<int>? cursorY = null, Action? onShown = null)
     {
-        _cursorY = cursorY;
+        (_cursorY, _onShown) = (cursorY, onShown);
         _setup = list;
         _list = new DragListRenderer(list);
         (_listX, _listY, _scale, _ghost, _onScroll, _stats) = (x, y, scale, ghost, onScroll, stats);
@@ -121,6 +123,7 @@ sealed class DragOverlay : IDisposable
             ghostSurface.Present(ghostWnd, _ghost.X, _ghost.Y, 0, _ghost.Height, opaque: false);
             ShowWindow(listWnd, SW_SHOWNOACTIVATE);
             ShowWindow(ghostWnd, SW_SHOWNOACTIVATE); // shown last: on top of the list
+            if (_onShown != null) _ui.BeginInvoke(_onShown);
 
             var ghostY = _ghost.Y;
             var minY = _listY - _ghost.Pad;

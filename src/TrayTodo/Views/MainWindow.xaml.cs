@@ -667,12 +667,21 @@ public partial class MainWindow : Window
 
         _activeStats = stats;
         stats.Start();
-        _overlay = new DragOverlay(setup, (int)Math.Round(view.X), (int)Math.Round(view.Y), scale, ghost,
+        DragOverlay? overlay = null;
+        overlay = _overlay = new DragOverlay(setup, (int)Math.Round(view.X), (int)Math.Round(view.Y), scale, ghost,
             onScroll: px =>
             {
                 TodayView.ScrollToVerticalOffset(px / scale);
                 PrefetchAround(px);
-            }, stats, cursorY);
+            }, stats, cursorY,
+            onShown: () =>
+            {
+                // EXPERIMENT (TRAYTODO_DRAGHIDE=1): the opaque overlay covers the list's content, so
+                // WPF needn't rasterize it each time the scroll sync moves it; the scrollbar (outside
+                // the content) still follows. Only once the overlay is on screen, and back on drop.
+                if (HideListWhileDragging && ReferenceEquals(_overlay, overlay) && _dragItem != null)
+                    ((UIElement)TodayView.Content).Opacity = 0;
+            });
         var startScroll = (int)Math.Round(setup.Scroll);
         Dispatcher.InvokeAsync(() => PrefetchAround(startScroll), DispatcherPriority.Background);
 
@@ -682,6 +691,8 @@ public partial class MainWindow : Window
     }
 
     DragStats _activeStats = new();
+
+    internal static bool HideListWhileDragging = Environment.GetEnvironmentVariable("TRAYTODO_DRAGHIDE") == "1";
 
     /// <summary>
     /// Empties <paramref name="item"/>'s slot and captures the list for <see cref="DragListRenderer"/>:
@@ -884,6 +895,7 @@ public partial class MainWindow : Window
         target = Math.Clamp(target, 0, Math.Max(0, last));
         if (from >= 0 && target != from) Items.Move(from, target);
         item.IsDragging = false;
+        ((UIElement)TodayView.Content).ClearValue(OpacityProperty);
         SetRowsHitTestable(true);
         if (scrollPx >= 0) TodayView.ScrollToVerticalOffset(scrollPx / VisualTreeHelper.GetDpi(this).DpiScaleY);
         TodayView.UpdateLayout();

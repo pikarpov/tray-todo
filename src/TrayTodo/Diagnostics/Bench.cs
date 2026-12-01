@@ -314,8 +314,38 @@ static class Bench
 
         await Task.Delay(2000); // let the inserted rows' background work (spell check) settle
         await Drag(() => Task.Delay(1000)); // warm-up
-        for (var rep = 0; rep < 2; rep++)
         {
+            // Strips rendered while the list content is hidden (TRAYTODO_DRAGHIDE) must not differ.
+            var item = store.TodayItems[3];
+            var content = (UIElement)win.TodayView.Content;
+            int[][] Strips(bool hidden)
+            {
+                if (hidden) content.Opacity = 0;
+                var setup = win.LiftForDrag(item, (FrameworkElement)win.TaskListContainer(item)!);
+                var snap = win.CurrentDragSnapshot!;
+                snap.Ensure(0, setup.ContentHeight);
+                var tiles = Enumerable.Range(0, snap.Tiles.Count).Select(t =>
+                {
+                    var px = new int[snap.Tiles.Width * snap.Tiles.Rows(t)];
+                    snap.Tiles.CopyLines(t * ContentTiles.TileHeight, snap.Tiles.Rows(t), px, 0);
+                    return px;
+                }).ToArray();
+                item.IsDragging = false;
+                win.ReleaseLift();
+                content.ClearValue(UIElement.OpacityProperty);
+                return tiles;
+            }
+            var shown = Strips(false);
+            await Idle();
+            var hiddenStrips = Strips(true);
+            await Idle();
+            var differ = shown.Zip(hiddenStrips, (a, b) => a.Zip(b).Count(p => p.First != p.Second)).Sum();
+            lines.AppendLine($"  strips rendered with the list content hidden: {differ} of {shown.Sum(t => t.Length)} px differ");
+        }
+        for (var rep = 0; rep < 4; rep++)
+        {
+            MainWindow.HideListWhileDragging = rep % 2 == 1;
+            lines.AppendLine($" list content hidden during the drag: {MainWindow.HideListWhileDragging}");
             lines.AppendLine("  pointer still:                    " + await Drag(() => Task.Delay(3000)));
             lines.AppendLine("  pointer moving (rows sliding):    " + await Drag(() => Hold(1)));
             lines.AppendLine("  auto-scroll, pointer still:       " + await Drag(() => Hold(2, 3)));
@@ -324,6 +354,7 @@ static class Bench
             lines.AppendLine("  wheel 20 notches/s, moving:       " + await Drag(() => Wheel(true)));
         }
 
+        MainWindow.HideListWhileDragging = false;
         foreach (var x in extras) store.TodayItems.Remove(x);
         win.TodayView.ScrollToHome();
         await Idle();
