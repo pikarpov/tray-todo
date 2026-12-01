@@ -48,6 +48,8 @@ sealed class DragOverlay : IDisposable
     readonly double _scale;
     int _scrollQueued; // 1 while a scroll update is queued on the UI thread
     int _postedScroll = int.MinValue;
+    readonly Action _postScroll;
+    const double ScrollSyncInterval = 1 / 15.0; // s; the hidden list only needs to keep roughly up
 
     /// <param name="x">Screen position of the list viewport's top-left corner (device px).</param>
     /// <param name="scale">Device pixels per DIP.</param>
@@ -58,7 +60,12 @@ sealed class DragOverlay : IDisposable
         _list = new DragListRenderer(list);
         (_listX, _listY, _scale, _ghost, _onScroll, _stats) = (x, y, scale, ghost, onScroll, stats);
         _ui = Dispatcher.CurrentDispatcher;
-        _thread = new Thread(Run) { IsBackground = true, Name = "TrayTodo.DragOverlay", Priority = ThreadPriority.AboveNormal };
+        _postScroll = () =>
+        {
+            Volatile.Write(ref _scrollQueued, 0);
+            if (!_stop) _onScroll(Volatile.Read(ref _postedScroll));
+        };
+        _thread = new Thread(Run, 256 * 1024) { IsBackground = true, Name = "TrayTodo.DragOverlay", Priority = ThreadPriority.AboveNormal };
         _thread.Start();
     }
 
@@ -81,6 +88,13 @@ sealed class DragOverlay : IDisposable
         }
     }
 
+    /// <summary>Scrolls the list by <paramref name="px"/> (mouse wheel during a drag).</summary>
+    public void ScrollBy(double px)
+    {
+        lock (_sync)
+            if (!_dropped) _list.ScrollBy(px);
+    }
+
     public void Dispose() => _stop = true;
 
     void Run()
@@ -96,9 +110,11 @@ sealed class DragOverlay : IDisposable
             listSurface = new Surface(w, vh);
             ghostSurface = new Surface(_ghost.Width, _ghost.Height);
 
-            lock (_sync) _list.Render();
-            listSurface.Present(listWnd, _list.Frame, _listX, _listY);
-            ghostSurface.Present(ghostWnd, _ghost.Pixels, _ghost.X, _ghost.Y);
+            int dirtyTop, dirtyBottom;
+            lock (_sync) _list.Render(listSurface.Pixels, out dirtyTop, out dirtyBottom);
+            listSurface.Present(listWnd, _listX, _listY, 0, vh, opaque: true);
+            _ghost.Pixels.CopyTo(ghostSurface.Pixels);
+            ghostSurface.Present(ghostWnd, _ghost.X, _ghost.Y, 0, _ghost.Height, opaque: false);
             ShowWindow(listWnd, SW_SHOWNOACTIVATE);
             ShowWindow(ghostWnd, SW_SHOWNOACTIVATE); // shown last: on top of the list
 
@@ -111,6 +127,7 @@ sealed class DragOverlay : IDisposable
             var glideFrom = 0;
             var edge = 24 * _scale;   // auto-scroll zone near the top/bottom edge
             var speed = 600 * _scale; // auto-scroll speed per second, steady at any frame rate
+            var lastScrollPost = 0.0;
 
             while (!_stop)
             {
@@ -139,7 +156,7 @@ sealed class DragOverlay : IDisposable
                         _list.Aim(cursor.Y - _ghost.Grab - _listY + _list.Scroll);
                     }
                     _list.Step(dt);
-                    redraw = _list.Render();
+                    redraw = _list.Render(listSurface.Pixels, out dirtyTop, out dirtyBottom);
 
                     if (_glideTarget != int.MinValue)
                     {
@@ -158,27 +175,28 @@ sealed class DragOverlay : IDisposable
                         var lo = Math.Max(minY, _listY + _list.MinDragTop - _list.ScrollPx - _ghost.Pad);
                         var hi = Math.Max(lo, Math.Min(maxY, _listY + _list.MaxDragTop - _list.ScrollPx - _ghost.Pad));
                         nextGhost = Math.Clamp(cursor.Y - _ghost.Grab - _ghost.Pad, lo, hi);
-                        // Keep the real list scrolled along underneath (one queued update at a time).
-                        if (_list.ScrollPx != _postedScroll && Interlocked.Exchange(ref _scrollQueued, 1) == 0)
+                        // Keep the real list (its scrollbar, and the strips being rendered) roughly in
+                        // step underneath: a few times a second, one queued update at a time.
+                        if (_list.ScrollPx != _postedScroll && now - lastScrollPost >= ScrollSyncInterval &&
+                            Interlocked.Exchange(ref _scrollQueued, 1) == 0)
                         {
-                            _postedScroll = _list.ScrollPx;
-                            _ui.BeginInvoke(() =>
-                            {
-                                Volatile.Write(ref _scrollQueued, 0);
-                                if (!_stop) _onScroll(Volatile.Read(ref _postedScroll));
-                            });
+                            lastScrollPost = now;
+                            Volatile.Write(ref _postedScroll, _list.ScrollPx);
+                            _ui.BeginInvoke(_postScroll);
                         }
                     }
                 }
 
-                if (redraw) listSurface.Present(listWnd, _list.Frame, _listX, _listY);
+                if (redraw) listSurface.Present(listWnd, _listX, _listY, dirtyTop, dirtyBottom, opaque: true);
 
                 if (nextGhost != ghostY)
                 {
                     ghostY = nextGhost;
                     Native.SetWindowPos(ghostWnd, IntPtr.Zero, _ghost.X, ghostY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
                 }
-                DwmFlush(); // wait for the next composition pass (display refresh)
+                // Wait for the next composition pass (display refresh). If there is none to wait for
+                // (display off, session disconnected), don't spin.
+                if (DwmFlush() < 0) Thread.Sleep(8);
             }
         }
         finally
@@ -195,8 +213,8 @@ sealed class DragOverlay : IDisposable
         CreateWindowEx(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
             ClassName(), "", WS_POPUP, x, y, w, h, IntPtr.Zero, IntPtr.Zero, GetModuleHandle(null), IntPtr.Zero);
 
-    /// <summary>A 32-bit DIB section that a layered window's content is uploaded from.</summary>
-    sealed class Surface : IDisposable
+    /// <summary>A 32-bit DIB section that a layered window's content is drawn into and uploaded from.</summary>
+    sealed unsafe class Surface : IDisposable
     {
         readonly IntPtr _screenDc, _memDc, _dib, _oldBmp, _bits;
         readonly int _w, _h;
@@ -211,14 +229,23 @@ sealed class DragOverlay : IDisposable
             _oldBmp = SelectObject(_memDc, _dib);
         }
 
-        public void Present(IntPtr hwnd, int[] pixels, int x, int y)
+        public Span<int> Pixels => new((void*)_bits, _w * _h);
+
+        /// <summary>Uploads lines [<paramref name="top"/>, <paramref name="bottom"/>) (the rest is unchanged). Opaque content skips per-pixel blending.</summary>
+        public void Present(IntPtr hwnd, int x, int y, int top, int bottom, bool opaque)
         {
-            Marshal.Copy(pixels, 0, _bits, _w * _h);
             var pos = new POINT { X = x, Y = y };
             var size = new SIZE { cx = _w, cy = _h };
             var src = new POINT();
             var blend = new BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
-            UpdateLayeredWindow(hwnd, _screenDc, ref pos, ref size, _memDc, ref src, 0, ref blend, ULW_ALPHA);
+            var dirty = new RECT { Left = 0, Top = top, Right = _w, Bottom = bottom };
+            var info = new UPDATELAYEREDWINDOWINFO
+            {
+                cbSize = (uint)sizeof(UPDATELAYEREDWINDOWINFO),
+                hdcDst = _screenDc, pptDst = &pos, psize = &size, hdcSrc = _memDc, pptSrc = &src,
+                pblend = &blend, dwFlags = opaque ? ULW_OPAQUE : ULW_ALPHA, prcDirty = &dirty,
+            };
+            UpdateLayeredWindowIndirect(hwnd, &info);
         }
 
         public void Dispose()
@@ -260,7 +287,7 @@ sealed class DragOverlay : IDisposable
         WS_EX_NOACTIVATE = 0x8000000, WS_EX_TOPMOST = 0x8;
     const int SW_SHOWNOACTIVATE = 4;
     const uint SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
-    const uint ULW_ALPHA = 2, PM_REMOVE = 1;
+    const uint ULW_ALPHA = 2, ULW_OPAQUE = 4, PM_REMOVE = 1;
 
     delegate IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
@@ -279,6 +306,23 @@ sealed class DragOverlay : IDisposable
 
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    unsafe struct UPDATELAYEREDWINDOWINFO
+    {
+        public uint cbSize;
+        public IntPtr hdcDst;
+        public POINT* pptDst;
+        public SIZE* psize;
+        public IntPtr hdcSrc;
+        public POINT* pptSrc;
+        public uint crKey;
+        public BLENDFUNCTION* pblend;
+        public uint dwFlags;
+        public RECT* prcDirty;
+    }
+
     [StructLayout(LayoutKind.Sequential)] struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
     [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public POINT pt; }
 
@@ -297,8 +341,7 @@ sealed class DragOverlay : IDisposable
     [DllImport("user32.dll", EntryPoint = "DefWindowProcW")] static extern IntPtr DefWindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
-    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr dst, ref POINT pos, ref SIZE size,
-        IntPtr src, ref POINT srcPos, uint key, ref BLENDFUNCTION blend, uint flags);
+    [DllImport("user32.dll")] static extern unsafe bool UpdateLayeredWindowIndirect(IntPtr hwnd, UPDATELAYEREDWINDOWINFO* info);
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
     [DllImport("user32.dll", EntryPoint = "PeekMessageW")] static extern bool PeekMessage(out MSG msg, IntPtr hwnd, uint min, uint max, uint remove);

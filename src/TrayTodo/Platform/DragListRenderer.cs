@@ -11,8 +11,8 @@ sealed class DragListRenderer
 {
     public sealed class Setup
     {
-        /// <summary>Opaque premultiplied BGRA snapshot of the whole list content, <see cref="Width"/> × <see cref="ContentHeight"/>, with the dragged row's slot already empty.</summary>
-        public required int[] Content;
+        /// <summary>Opaque premultiplied BGRA pixels of the list content, <see cref="Width"/> wide, without the dragged row.</summary>
+        public required ContentTiles Content;
         public required int Width, ContentHeight, ViewHeight;
         public required int Background;
         /// <summary>Other rows that can move: their index in the list, original top and height.</summary>
@@ -32,13 +32,13 @@ sealed class DragListRenderer
     readonly int _spanTop, _spanBottom;
     readonly double[] _offset;
     readonly int[] _drawn;
-    int _drawnScroll = int.MinValue, _drawnAbove = -1, _drawnBelow = -1;
+    int _drawnScroll = int.MinValue, _drawnAbove = -1, _drawnBelow = -1, _drawnVersion = -1;
+    int[]? _frame;
     double _above, _below;
 
     public DragListRenderer(Setup s)
     {
         _s = s;
-        Frame = new int[s.Width * s.ViewHeight];
         _offset = new double[s.Index.Length];
         _drawn = new int[s.Index.Length];
         _spanTop = s.DragTop;
@@ -54,8 +54,8 @@ sealed class DragListRenderer
         _below = s.HintBelowAlpha;
     }
 
-    /// <summary>The composed view, <see cref="Setup.Width"/> × <see cref="Setup.ViewHeight"/>, valid after <see cref="Render"/>.</summary>
-    public int[] Frame { get; }
+    /// <summary>The view composed by <see cref="Render()"/>, <see cref="Setup.Width"/> × <see cref="Setup.ViewHeight"/> (tests, diagnostics).</summary>
+    public int[] Frame => _frame ??= new int[_s.Width * _s.ViewHeight];
     public int Target { get; private set; }
     public double Scroll { get; private set; }
     public double MaxScroll => Math.Max(0, _s.ContentHeight - _s.ViewHeight);
@@ -135,54 +135,81 @@ sealed class DragListRenderer
         v < goal ? Math.Min(goal, v + step) : Math.Max(goal, v - step);
 
     /// <summary>Composes the view into <see cref="Frame"/> if anything visible changed; returns whether it did.</summary>
-    public bool Render()
+    public bool Render() => Render(Frame, out _, out _);
+
+    /// <summary>
+    /// Brings <paramref name="frame"/> (which must hold this renderer's previous output) up to date,
+    /// redrawing only the lines that changed: [<paramref name="top"/>, <paramref name="bottom"/>).
+    /// Returns false when nothing visible changed.
+    /// </summary>
+    public bool Render(Span<int> frame, out int top, out int bottom)
     {
         var scroll = ScrollPx;
         int above = (int)Math.Round(_above * 255), below = (int)Math.Round(_below * 255);
-        var changed = scroll != _drawnScroll || above != _drawnAbove || below != _drawnBelow;
+        var version = _s.Content.Version;
+        var full = scroll != _drawnScroll || above != _drawnAbove || below != _drawnBelow || version != _drawnVersion;
+        (_drawnScroll, _drawnAbove, _drawnBelow, _drawnVersion) = (scroll, above, below, version);
+
+        // Otherwise just where rows moved: each moved row's old and new place.
+        top = int.MaxValue;
+        bottom = int.MinValue;
         for (var i = 0; i < _offset.Length; i++)
         {
             var o = (int)Math.Round(_offset[i]);
-            if (o != _drawn[i]) { _drawn[i] = o; changed = true; }
+            if (o == _drawn[i]) continue;
+            if (!full)
+            {
+                var y = _s.Top[i] - scroll;
+                top = Math.Min(top, y + Math.Min(o, _drawn[i]));
+                bottom = Math.Max(bottom, y + Math.Max(o, _drawn[i]) + _s.Height[i]);
+            }
+            _drawn[i] = o;
         }
-        if (!changed) return false;
-        (_drawnScroll, _drawnAbove, _drawnBelow) = (scroll, above, below);
+        if (full) (top, bottom) = (0, _s.ViewHeight);
+        top = Math.Max(0, top);
+        bottom = Math.Min(_s.ViewHeight, bottom);
+        if (bottom <= top) return false;
 
-        int w = _s.Width, vh = _s.ViewHeight;
-        var frame = Frame.AsSpan();
-        var content = _s.Content.AsSpan();
+        RenderLines(frame, top, bottom);
+        return true;
+    }
 
-        // 1. The view as it was (everything outside the moving rows is static).
-        content.Slice(scroll * w, vh * w).CopyTo(frame);
+    /// <summary>Draws view lines [<paramref name="top"/>, <paramref name="bottom"/>) from scratch for the current state.</summary>
+    internal void RenderLines(Span<int> frame, int top, int bottom)
+    {
+        int w = _s.Width, vh = _s.ViewHeight, scroll = _drawnScroll, bg = _s.Background;
+        var content = _s.Content;
+
+        // 1. The list as it was (everything outside the moving rows is static).
+        content.CopyLines(scroll + top, bottom - top, frame.Slice(top * w, (bottom - top) * w), bg);
 
         // 2. The moving rows' band: empty, then each row at its current offset.
-        Fill(frame, _spanTop - scroll, _spanBottom - scroll, _s.Background);
+        Fill(frame, Math.Max(top, _spanTop - scroll), Math.Min(bottom, _spanBottom - scroll), bg);
         for (var i = 0; i < _offset.Length; i++)
         {
             var dst = _s.Top[i] + _drawn[i] - scroll;
-            int from = Math.Max(0, -dst), to = Math.Min(_s.Height[i], vh - dst);
+            int from = Math.Max(top, dst), to = Math.Min(bottom, dst + _s.Height[i]);
             if (to > from)
-                content.Slice((_s.Top[i] + from) * w, (to - from) * w).CopyTo(frame.Slice((dst + from) * w));
+                content.CopyLines(_s.Top[i] + from - dst, to - from, frame.Slice(from * w, (to - from) * w), bg);
         }
 
         // 3. Edge fades.
-        if (above > 0 && _s.HintAbove != null) Blend(frame, 0, _s.HintAbove, _s.HintAboveHeight, above);
-        if (below > 0 && _s.HintBelow != null) Blend(frame, vh - _s.HintBelowHeight, _s.HintBelow, _s.HintBelowHeight, below);
-        return true;
+        if (_drawnAbove > 0 && _s.HintAbove != null)
+            Blend(frame, 0, _s.HintAbove, _s.HintAboveHeight, _drawnAbove, top, bottom);
+        if (_drawnBelow > 0 && _s.HintBelow != null)
+            Blend(frame, vh - _s.HintBelowHeight, _s.HintBelow, _s.HintBelowHeight, _drawnBelow, top, bottom);
     }
 
     void Fill(Span<int> frame, int top, int bottom, int color)
     {
-        top = Math.Max(0, top);
-        bottom = Math.Min(_s.ViewHeight, bottom);
         if (bottom > top) frame.Slice(top * _s.Width, (bottom - top) * _s.Width).Fill(color);
     }
 
     /// <summary>Source-over of a premultiplied image at <paramref name="alpha"/>/255 onto the opaque frame.</summary>
-    void Blend(Span<int> frame, int top, int[] image, int height, int alpha)
+    void Blend(Span<int> frame, int top, int[] image, int height, int alpha, int from, int to)
     {
         var w = _s.Width;
-        for (var y = Math.Max(0, -top); y < height && top + y < _s.ViewHeight; y++)
+        for (var y = Math.Max(Math.Max(0, -top), from - top); y < height && top + y < to; y++)
         {
             var src = image.AsSpan(y * w, w);
             var dst = frame.Slice((top + y) * w, w);

@@ -125,15 +125,26 @@ static class Bench
                 lines.AppendLine($"drag compose: {clock.Elapsed.TotalMilliseconds * 1000 / frames:N0} µs per frame ({w}x{vh} px, {redraws} of {frames} frames redrawn)");
                 item.IsDragging = false;
 
-                // Long list, scrolled to the bottom: the overlay must start from the same picture there too.
-                for (var i = 0; i < 20; i++) store.TodayItems.Insert(store.TodayItems.Count - 1, new TaskItem { Text = $"Extra {i}" });
+                // Long list (200 tasks), scrolled to the bottom: the overlay must start from the same
+                // picture there too; and what a grab costs (time, memory) and a frame costs there.
+                var extras = Enumerable.Range(0, 200).Select(i => new TaskItem { Text = $"Extra {i}" }).ToList();
+                foreach (var x in extras) store.TodayItems.Insert(store.TodayItems.Count - 1, x);
                 await Idle();
                 win.TodayView.ScrollToEnd();
                 await Idle();
-                var mid = store.TodayItems[12];
-                var s2 = win.LiftForDrag(mid, (FrameworkElement)win.TaskListContainer(mid)!);
-                var r2 = new DragListRenderer(s2);
+                await Task.Delay(300); // edge fades finish animating
+                var mid = store.TodayItems[^8];
                 var sc = VisualTreeHelper.GetDpi(win).DpiScaleY;
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                var proc = Process.GetCurrentProcess();
+                proc.Refresh();
+                var before = proc.PrivateMemorySize64;
+                var grab = Stopwatch.StartNew();
+                var s2 = win.LiftForDrag(mid, (FrameworkElement)win.TaskListContainer(mid)!);
+                var grabMs = grab.Elapsed.TotalMilliseconds;
+                proc.Refresh();
+                lines.AppendLine($"long list grab ({store.TodayItems.Count} rows, content {s2.Width}x{s2.ContentHeight} px): {grabMs:N0} ms, private +{(proc.PrivateMemorySize64 - before) / 1048576.0:N1} MB");
+                var r2 = new DragListRenderer(s2);
                 await Idle();
                 r2.Render();
                 SavePng(Path.Combine(dir, "drag-long-start.png"), r2.Frame, s2.Width, s2.ViewHeight, VisualTreeHelper.GetDpi(win));
@@ -144,13 +155,30 @@ static class Bench
                 for (var y = 0; y < s2.ViewHeight; y++)
                     for (var x = 0; x < s2.Width; x++)
                         if (r2.Frame[y * s2.Width + x] != (crop2[y * s2.Width + x] = shot2[(oy2 + y) * sw2 + ox2 + x] | unchecked((int)0xFF000000))) differ2++;
+                var blank2 = r2.Frame.All(p => p == s2.Background);
                 SavePng(Path.Combine(dir, "drag-long-window.png"), crop2, s2.Width, s2.ViewHeight, VisualTreeHelper.GetDpi(win));
-                lines.AppendLine($"long list seam: {differ2} px differ");
+                lines.AppendLine($"long list seam: {differ2} of {s2.Width * s2.ViewHeight} px differ{(blank2 ? " (overlay frame is BLANK)" : "")}");
+
+                // A typical drag: a couple of rows up and down, rows easing all the time.
+                var clock2 = Stopwatch.StartNew();
+                var redraws2 = 0;
+                for (var f = 0; f < frames; f++)
+                {
+                    if (f % 30 == 0) r2.Aim(s2.DragTop + (f / 30 % 2 == 0 ? -2 : 2) * s2.DragHeight);
+                    r2.Step(1 / 120.0);
+                    if (r2.Render()) redraws2++;
+                }
+                lines.AppendLine($"long list compose, 2-row moves: {clock2.Elapsed.TotalMilliseconds * 1000 / frames:N0} µs per frame ({redraws2} of {frames} frames redrawn)");
                 r2.Aim(s2.DragTop + 2 * s2.DragHeight);
                 for (var i = 0; i < 60; i++) r2.Step(1 / 120.0);
                 r2.Render();
                 SavePng(Path.Combine(dir, "drag-long-settled.png"), r2.Frame, s2.Width, s2.ViewHeight, VisualTreeHelper.GetDpi(win));
                 mid.IsDragging = false;
+
+                // Back to the original list, so the sections below measure the same thing as before.
+                foreach (var x in extras) store.TodayItems.Remove(x);
+                win.TodayView.ScrollToHome();
+                await Idle();
             }
 
             // 2. History: rows in the list vs UI rows actually created.

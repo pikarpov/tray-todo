@@ -20,7 +20,7 @@ public class DragListRendererTests
         var others = Enumerable.Range(0, 4).Where(i => i != from).ToArray();
         return new DragListRenderer.Setup
         {
-            Content = content, Width = W, ContentHeight = 60, ViewHeight = viewHeight, Background = Bg,
+            Content = ContentTiles.FromPixels(content, W, 60), Width = W, ContentHeight = 60, ViewHeight = viewHeight, Background = Bg,
             Index = others, Top = others.Select(i => i * 10).ToArray(), Height = others.Select(_ => 10).ToArray(),
             From = from, DragTop = from * 10, DragHeight = 10, Scroll = scroll,
         };
@@ -125,5 +125,46 @@ public class DragListRendererTests
         r.Aim(1000);
         Assert.Equal(3, r.Target);
         Assert.Equal(30, r.SlotTop());
+    }
+
+    [Fact]
+    public void Redrawing_only_what_changed_gives_the_same_picture_as_a_full_redraw()
+    {
+        var s = Setup(from: 0, viewHeight: 40, scroll: 5);
+        s.HintBelow = Enumerable.Repeat(unchecked((int)0x80000000), W * 5).ToArray();
+        s.HintBelowHeight = 5;
+        s.HintBelowAlpha = 1;
+        var r = new DragListRenderer(s);
+        var frame = new int[W * 40];
+        var full = new int[W * 40];
+        foreach (var aim in new[] { 26, 0, 14, 30, 5 })
+        {
+            r.Aim(aim);
+            for (var i = 0; i < 12; i++)
+            {
+                r.Step(1 / 120.0);
+                r.Render(frame, out _, out _);
+                r.RenderLines(full, 0, 40);
+                Assert.Equal(full, frame);
+            }
+        }
+    }
+
+    [Fact]
+    public void Strips_read_across_their_edges_and_stand_in_with_the_background_until_rendered()
+    {
+        const int h = ContentTiles.TileHeight * 2 + 10;
+        var tiles = new ContentTiles(1, h);
+        tiles.Set(0, Enumerable.Range(0, ContentTiles.TileHeight).ToArray());
+        tiles.Set(2, Enumerable.Range(1000, 10).ToArray());
+        var v = tiles.Version;
+        var dst = new int[4];
+        tiles.CopyLines(ContentTiles.TileHeight - 2, 4, dst, fallback: -1);
+        Assert.Equal(new[] { ContentTiles.TileHeight - 2, ContentTiles.TileHeight - 1, -1, -1 }, dst); // strip 1 not rendered yet
+        tiles.CopyLines(h - 2, 4, dst, fallback: -1);
+        Assert.Equal(new[] { 1008, 1009, -1, -1 }, dst); // past the end
+        Assert.False(tiles.Has(1));
+        tiles.Set(1, new int[ContentTiles.TileHeight]);
+        Assert.NotEqual(v, tiles.Version);
     }
 }

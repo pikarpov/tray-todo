@@ -42,6 +42,7 @@
       <DockPanel MinHeight="{Binding ViewportHeight, ElementName=TodayView}">
         <ItemsControl x:Name="TaskList" DockPanel.Dock="Top" Margin="2,0,6,0" Focusable="False"
                       MouseMove="TaskList_MouseMove" MouseLeftButtonUp="TaskList_MouseUp"
+                      PreviewMouseWheel="TaskList_PreviewMouseWheel"
                       LostMouseCapture="TaskList_LostMouseCapture">
           <ItemsControl.ItemTemplate>
             <DataTemplate DataType="{x:Type local:TaskItem}">
@@ -105,7 +106,7 @@
                 </Trigger>
                 <!-- While dragged, the row itself becomes an empty gap where it will land (no fill, so
                      it reads as space rather than an object); a floating copy follows the cursor
-                     (see GhostWindow). -->
+                     (see DragOverlay). -->
                 <DataTrigger Binding="{Binding IsDragging}" Value="True">
                   <Setter TargetName="row" Property="Background" Value="Transparent"/>
                   <Setter TargetName="rowContent" Property="Opacity" Value="0"/>
