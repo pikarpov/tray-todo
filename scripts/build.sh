@@ -2,11 +2,12 @@
 # Build Tray Todo from WSL with the Windows .NET SDK and install it to
 # %LOCALAPPDATA%\Programs\TrayTodo, then (re)start it.
 #
-#   ./build.sh            build + install + launch
-#   ./build.sh --no-run   build + install only
+#   scripts/build.sh            build + install + launch
+#   scripts/build.sh --no-run   build + install only
 set -euo pipefail
 
-here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+project="$root/src/TrayTodo"
 dotnet="/mnt/c/Program Files/dotnet/dotnet.exe"
 
 winvar() { (cd /mnt/c && cmd.exe /c "echo %$1%" 2>/dev/null | tr -d '\r'); }
@@ -23,7 +24,7 @@ fi
 
 # dotnet.exe is unreliable on \\wsl$ paths, so build from a Windows-side copy.
 mkdir -p "$stage"
-rsync -a --delete --exclude bin --exclude obj --exclude .git "$here/" "$stage/src/"
+rsync -a --delete --exclude bin --exclude obj "$project/" "$stage/src/"
 
 # The running exe locks the file we're about to overwrite.
 taskkill.exe /IM TrayTodo.exe /F >/dev/null 2>&1 || true

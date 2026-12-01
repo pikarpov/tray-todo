@@ -41,12 +41,15 @@ Requires Windows 10 or 11.
 
 ## Build
 
+Open `TrayTodo.slnx` in Visual Studio, or from the command line:
+
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+dotnet publish src/TrayTodo -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 ```
 
-From WSL, `./build.sh` builds with the Windows SDK, installs to `%LOCALAPPDATA%\Programs\TrayTodo` and restarts the app.
-`./release.sh` builds both release exes into `release/`.
+From WSL:
+- `scripts/build.sh` builds with the Windows SDK, installs to `%LOCALAPPDATA%\Programs\TrayTodo` and restarts the app.
+- `scripts/release.sh` builds both release exes into `release/`.
 
 ## Tip
 

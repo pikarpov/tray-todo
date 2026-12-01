@@ -1,5 +1,5 @@
-"""Generates assets/app.ico (exe / Start menu icon): a rounded tile with a check mark.
-Run: python3 tools/make_icon.py   (needs Pillow)"""
+"""Generates src/TrayTodo/Assets/app.ico (exe / Start menu icon): a rounded tile with a check mark.
+Run: python3 scripts/make_icon.py   (needs Pillow)"""
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -26,6 +26,6 @@ d.line(pts, fill="white", width=w, joint="curve")
 for x, y in (pts[0], pts[-1]):
     d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill="white")
 
-out = Path(__file__).resolve().parent.parent / "assets" / "app.ico"
+out = Path(__file__).resolve().parent.parent / "src" / "TrayTodo" / "Assets" / "app.ico"
 img.resize((256, 256), Image.LANCZOS).save(out, sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (256, 256)])
 print(out)

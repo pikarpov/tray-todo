@@ -52,5 +52,3 @@ public sealed class TaskItem : INotifyPropertyChanged
     void Raise([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
-
-public sealed record HistoryDay(System.DateOnly Day, string Label, System.Collections.Generic.List<TaskItem> Items);
