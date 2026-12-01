@@ -21,6 +21,13 @@ static class Screenshot
         Directory.CreateDirectory(dir);
         RenderOne(Path.Combine(dir, "popup-dark.png"), light: false, accent: 0x60CDFF);
         RenderOne(Path.Combine(dir, "popup-light.png"), light: true, accent: 0x005FB8);
+        foreach (var closed in new[] { false, true })
+        {
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(HandCursors.Render(4, closed)));
+            using var fs = File.Create(Path.Combine(dir, closed ? "cursor-closed.png" : "cursor-open.png"));
+            png.Save(fs);
+        }
     }
 
     static void RenderOne(string path, bool light, uint accent)

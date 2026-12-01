@@ -48,7 +48,7 @@
                     <ColumnDefinition Width="28"/>
                   </Grid.ColumnDefinitions>
                   <!-- Drag handle (shown on hover): drag up/down to reorder -->
-                  <Border x:Name="grip" Background="Transparent" Cursor="SizeNS" Visibility="Hidden"
+                  <Border x:Name="grip" Background="Transparent" Cursor="{DynamicResource GrabCursor}" Visibility="Hidden"
                           ToolTip="Drag to reorder" MouseLeftButtonDown="Grip_MouseDown">
                     <Path Fill="{DynamicResource FgMuted}" HorizontalAlignment="Center" VerticalAlignment="Top"
                           Margin="0,11,0,0">

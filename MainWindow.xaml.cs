@@ -48,9 +48,17 @@ public partial class MainWindow : Window
         _dirty = false;
         _saveTimer.Stop();
 
-        SourceInitialized += (_, _) => Native.StylePopup(this);
+        SourceInitialized += (_, _) =>
+        {
+            Native.StylePopup(this);
+            HandCursors.Update(VisualTreeHelper.GetDpi(this).DpiScaleX);
+        };
         Deactivated += (_, _) => HidePopup();
-        DpiChanged += (_, _) => Dispatcher.InvokeAsync(Reposition);
+        DpiChanged += (_, e) =>
+        {
+            HandCursors.Update(e.NewDpi.DpiScaleX);
+            Dispatcher.InvokeAsync(Reposition);
+        };
     }
 
     // ---------- show / hide ----------
@@ -501,7 +509,7 @@ public partial class MainWindow : Window
         e.Handled = true;
         _dragItem = item;
         item.IsDragging = true;
-        Mouse.OverrideCursor = Cursors.SizeNS;
+        Mouse.OverrideCursor = HandCursors.Closed ?? Cursors.Hand;
         // Capture on the list, not the grip: moving an item can regenerate its row.
         Mouse.Capture(TaskList, CaptureMode.SubTree);
     }
