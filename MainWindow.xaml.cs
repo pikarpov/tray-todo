@@ -183,6 +183,7 @@ public partial class MainWindow : Window
 
     void Item_Changed(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(TaskItem.Text)) EnsureTrailingEmpty();
         if (e.PropertyName is nameof(TaskItem.Text) or nameof(TaskItem.Done)) MarkDirty();
     }
 
@@ -220,12 +221,20 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Puts one blank "Add a task" line at the bottom. Only done when the popup opens (or after a
-    /// cleanup) — never while typing, so editing the last task doesn't spawn a line under it.
+    /// Keeps exactly one blank "Add a task" line at the bottom, always — including while the task
+    /// above it is being typed.
     /// </summary>
     void EnsureTrailingEmpty()
     {
         if (Items.Count == 0 || !Items[^1].IsEmpty) Items.Add(new TaskItem());
+
+        // Clearing the text of the task just above the blank line would leave two blanks stacked
+        // at the bottom. Collapse them, keeping the one being edited.
+        while (Items.Count >= 2 && Items[^1].IsEmpty && Items[^2].IsEmpty)
+        {
+            var focused = (Keyboard.FocusedElement as FrameworkElement)?.DataContext;
+            Items.RemoveAt(ReferenceEquals(focused, Items[^1]) ? Items.Count - 2 : Items.Count - 1);
+        }
     }
 
     /// <summary>Insert position for a task that should land at the end, above a blank last line if any.</summary>
@@ -345,6 +354,7 @@ public partial class MainWindow : Window
                     e.Handled = true;
                     var prev = Items[idx - 1];
                     Items.RemoveAt(idx);
+                    EnsureTrailingEmpty();
                     FocusItem(prev, -1);
                 }
                 else if (idx > 0 && Items[idx - 1].IsEmpty)
@@ -492,7 +502,7 @@ public partial class MainWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is not TaskItem item) return;
         Items.Remove(item);
-        if (Items.Count == 0) Items.Add(new TaskItem());
+        EnsureTrailingEmpty();
     }
 
     void History_Click(object sender, RoutedEventArgs e)
