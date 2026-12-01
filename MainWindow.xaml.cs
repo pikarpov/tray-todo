@@ -176,7 +176,6 @@ public partial class MainWindow : Window
 
     void Item_Changed(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(TaskItem.Text)) EnsureTrailingEmpty();
         if (e.PropertyName is nameof(TaskItem.Text) or nameof(TaskItem.Done)) MarkDirty();
     }
 
@@ -213,19 +212,17 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>There is always exactly one blank "Add a task" line at the bottom.</summary>
+    /// <summary>
+    /// Puts one blank "Add a task" line at the bottom. Only done when the popup opens (or after a
+    /// cleanup) — never while typing, so editing the last task doesn't spawn a line under it.
+    /// </summary>
     void EnsureTrailingEmpty()
     {
         if (Items.Count == 0 || !Items[^1].IsEmpty) Items.Add(new TaskItem());
-
-        // Typing on the blank line spawns a new blank below it; clearing that text again would
-        // leave two blanks stacked at the bottom. Collapse them, keeping the one being edited.
-        while (Items.Count >= 2 && Items[^1].IsEmpty && Items[^2].IsEmpty)
-        {
-            var focused = (Keyboard.FocusedElement as FrameworkElement)?.DataContext;
-            Items.RemoveAt(ReferenceEquals(focused, Items[^1]) ? Items.Count - 2 : Items.Count - 1);
-        }
     }
+
+    /// <summary>Insert position for a task that should land at the end, above a blank last line if any.</summary>
+    int EndInsertIndex() => Items.Count > 0 && Items[^1].IsEmpty ? Items.Count - 1 : Items.Count;
 
     void PruneEmpty()
     {
@@ -341,7 +338,6 @@ public partial class MainWindow : Window
                     e.Handled = true;
                     var prev = Items[idx - 1];
                     Items.RemoveAt(idx);
-                    EnsureTrailingEmpty();
                     FocusItem(prev, -1);
                 }
                 else if (idx > 0 && Items[idx - 1].IsEmpty)
@@ -373,7 +369,7 @@ public partial class MainWindow : Window
 
             case Key.Down when alt:
                 e.Handled = true;
-                if (!item.IsEmpty && idx < Items.Count - 2) // never below the blank last line
+                if (!item.IsEmpty && idx < Items.Count - 1 && !Items[idx + 1].IsEmpty)
                 {
                     Items.Move(idx, idx + 1);
                     FocusItem(item, tb.CaretIndex);
@@ -401,6 +397,7 @@ public partial class MainWindow : Window
     void Blank_MouseDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
+        EnsureTrailingEmpty(); // clicking below the list starts a new task
         FocusItem(Items[^1], 0);
     }
 
@@ -408,7 +405,7 @@ public partial class MainWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is not TaskItem item) return;
         Items.Remove(item);
-        EnsureTrailingEmpty();
+        if (Items.Count == 0) Items.Add(new TaskItem());
     }
 
     void History_Click(object sender, RoutedEventArgs e)
@@ -429,7 +426,7 @@ public partial class MainWindow : Window
         if (sender is not CheckBox { DataContext: TaskItem item, Tag: DateOnly day }) return;
         _store.RemoveFromHistory(day, item);
         item.Done = false;
-        Items.Insert(Math.Max(0, Items.Count - 1), item); // just above the blank line
+        Items.Insert(EndInsertIndex(), item);
         RefreshHistory();
     }
 }

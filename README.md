@@ -9,6 +9,7 @@ popup opens above the clock with today's tasks. Click anywhere else and it hides
 - **New day:** unchecked tasks move to the new day. Checked tasks stay attached to the day you finished them.
 - **History** (clock icon): finished tasks grouped by date, newest first. Unchecking a task there brings it back to today.
 - **Saving:** changes save automatically.
+- **New lines:** `Enter` or a click below the list starts a new task. No extra blank line appears while you type.
 - **Startup:** the app starts with Windows (toggle in the right-click menu).
 
 ## Keys
