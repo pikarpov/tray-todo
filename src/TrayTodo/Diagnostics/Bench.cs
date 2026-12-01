@@ -75,7 +75,51 @@ static class Bench
                 lines.AppendLine($"slide {rows.Count} rows ({RenderOptions.ProcessRenderMode}): {seen} frames in 1 s, longest gap {gap:N0} ms, CPU {(Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds):N0} ms total");
             }
 
-            // 1. History: rows in the list vs UI rows actually created.
+            // 1. Drag overlay: does its first frame match what WPF shows (no jump when a row is
+            //    grabbed), and what does composing a frame cost while rows slide?
+            {
+                var item = store.TodayItems[1];
+                var row = (FrameworkElement)win.TaskListContainer(item)!;
+                var setup = win.LiftForDrag(item, row);
+                await Idle(); // WPF renders the emptied slot
+                var r = new DragListRenderer(setup);
+                r.Render();
+
+                var (shot, sw, _) = Capture(win);
+                var dpi = VisualTreeHelper.GetDpi(win);
+                var at = win.TodayView.TranslatePoint(new Point(0, 0), win);
+                int ox = (int)Math.Round(at.X * dpi.DpiScaleX), oy = (int)Math.Round(at.Y * dpi.DpiScaleY);
+                int w = setup.Width, vh = setup.ViewHeight, differ = 0, worst = 0;
+                var crop = new int[w * vh];
+                for (var y = 0; y < vh; y++)
+                    for (var x = 0; x < w; x++)
+                    {
+                        int a = r.Frame[y * w + x], b = crop[y * w + x] = shot[(oy + y) * sw + ox + x] | unchecked((int)0xFF000000);
+                        var d = 0;
+                        for (var c = 0; c < 24; c += 8) d = Math.Max(d, Math.Abs(((a >> c) & 0xFF) - ((b >> c) & 0xFF)));
+                        if (d > 0) differ++;
+                        worst = Math.Max(worst, d);
+                    }
+                var dir = Path.GetDirectoryName(Path.GetFullPath(outFile))!;
+                SavePng(Path.Combine(dir, "drag-overlay.png"), r.Frame, w, vh, dpi);
+                SavePng(Path.Combine(dir, "drag-window.png"), crop, w, vh, dpi);
+                lines.AppendLine($"drag seam vs WPF render (scale {dpi.DpiScaleY:0.##}): {differ} of {w * vh} px differ, largest channel difference {worst}");
+
+                // Every row sliding back and forth, the way a fast drag does.
+                var clock = Stopwatch.StartNew();
+                var redraws = 0;
+                const int frames = 480;
+                for (var f = 0; f < frames; f++)
+                {
+                    if (f % 30 == 0) r.Aim(f / 30 % 2 == 0 ? setup.ContentHeight : 0);
+                    r.Step(1 / 120.0);
+                    if (r.Render()) redraws++;
+                }
+                lines.AppendLine($"drag compose: {clock.Elapsed.TotalMilliseconds * 1000 / frames:N0} µs per frame ({w}x{vh} px, {redraws} of {frames} frames redrawn)");
+                item.IsDragging = false;
+            }
+
+            // 2. History: rows in the list vs UI rows actually created.
             win.ShowHistory();
             await Idle();
             var list = (ItemsControl)win.FindName("HistoryList");
@@ -85,7 +129,7 @@ static class Bench
             win.ShowToday();
             lines.AppendLine($"history after leaving it: {(list.ItemsSource == null ? "released" : "still held")}");
 
-            // 2. Reopen latency: show -> laid out -> idle, after a trim (cold) vs without (warm).
+            // 3. Reopen latency: show -> laid out -> idle, after a trim (cold) vs without (warm).
             foreach (var trim in new[] { true, false })
             {
                 var times = new double[5];
@@ -117,6 +161,35 @@ static class Bench
             File.WriteAllText(outFile, lines.ToString());
             Application.Current.Shutdown();
         }
+    }
+
+    static void SavePng(string path, int[] pixels, int w, int h, DpiScale dpi)
+    {
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(
+            w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Bgra32, null, pixels, w * 4)));
+        using var fs = File.Create(path);
+        png.Save(fs);
+    }
+
+    /// <summary>The whole popup as WPF renders it right now: BGRA, width × height device pixels.</summary>
+    static (int[] Pixels, int Width, int Height) Capture(Window win)
+    {
+        var dpi = VisualTreeHelper.GetDpi(win);
+        var root = (FrameworkElement)win.Content;
+        int w = (int)Math.Ceiling(win.ActualWidth * dpi.DpiScaleX), h = (int)Math.Ceiling(win.ActualHeight * dpi.DpiScaleY);
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            var area = new Rect(0, 0, win.ActualWidth, win.ActualHeight);
+            dc.DrawRectangle(win.Background, null, area);
+            dc.DrawRectangle(new VisualBrush(root) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = area, Stretch = Stretch.Fill }, null, area);
+        }
+        bmp.Render(dv);
+        var pixels = new int[w * h];
+        bmp.CopyPixels(pixels, w * 4, 0);
+        return (pixels, w, h);
     }
 
     static Task Idle() => Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle).Task;

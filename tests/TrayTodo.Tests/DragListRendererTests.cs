@@ -1,0 +1,118 @@
+using TrayTodo;
+using Xunit;
+
+namespace TrayTodo.Tests;
+
+public class DragListRendererTests
+{
+    const int Bg = unchecked((int)0xFF202020);
+    const int W = 4;
+
+    // Five 10 px rows (colors 1..5) on a 60 px tall content; row 5 is "Add a task" and never moves.
+    static int Color(int row) => unchecked((int)0xFF000000) | row;
+
+    static DragListRenderer.Setup Setup(int from, int viewHeight = 60, double scroll = 0)
+    {
+        var content = new int[W * 60];
+        for (var y = 0; y < 60; y++)
+            for (var x = 0; x < W; x++)
+                content[y * W + x] = y < 50 ? (y / 10 == from ? Bg : Color(y / 10 + 1)) : Bg; // dragged row's slot is empty
+        var others = Enumerable.Range(0, 4).Where(i => i != from).ToArray();
+        return new DragListRenderer.Setup
+        {
+            Content = content, Width = W, ContentHeight = 60, ViewHeight = viewHeight, Background = Bg,
+            Index = others, Top = others.Select(i => i * 10).ToArray(), Height = others.Select(_ => 10).ToArray(),
+            From = from, DragTop = from * 10, DragHeight = 10, Scroll = scroll,
+        };
+    }
+
+    static int Pixel(DragListRenderer r, int y) => r.Frame[y * W];
+
+    static void Settle(DragListRenderer r)
+    {
+        for (var i = 0; i < 50 && !r.Settled; i++) r.Step(0.1);
+        r.Render();
+    }
+
+    [Fact]
+    public void Starts_as_the_snapshot_with_an_empty_slot()
+    {
+        var r = new DragListRenderer(Setup(from: 1));
+        Assert.True(r.Render());
+        Assert.Equal(new[] { Color(1), Bg, Color(3), Color(4) }, new[] { Pixel(r, 0), Pixel(r, 10), Pixel(r, 20), Pixel(r, 30) });
+        Assert.False(r.Render()); // nothing changed, nothing redrawn
+    }
+
+    [Fact]
+    public void Aiming_counts_row_midpoints_above_the_dragged_rows_center()
+    {
+        var r = new DragListRenderer(Setup(from: 1));
+        r.Aim(0); Assert.Equal(0, r.Target);   // center 5: above everything
+        r.Aim(14); Assert.Equal(1, r.Target);  // center 19: below row 0's middle only
+        r.Aim(16); Assert.Equal(1, r.Target);  // center 21: not yet past row 2's middle (25)
+        r.Aim(21); Assert.Equal(2, r.Target);  // center 26: past it
+        r.Aim(40); Assert.Equal(3, r.Target);  // past everything
+    }
+
+    [Fact]
+    public void Dragging_down_slides_rows_up_into_the_old_slot()
+    {
+        var r = new DragListRenderer(Setup(from: 0));
+        r.Aim(26); // center 31: past rows 1 (15) and 2 (25)
+        Assert.Equal(2, r.Target);
+        Assert.Equal(20, r.SlotTop());
+        Settle(r);
+        Assert.True(r.Settled);
+        Assert.Equal(new[] { Color(2), Color(3), Bg, Color(4), Color(5) }, Enumerable.Range(0, 5).Select(i => Pixel(r, i * 10 + 5)).ToArray());
+    }
+
+    [Fact]
+    public void Dragging_up_slides_rows_down()
+    {
+        var r = new DragListRenderer(Setup(from: 3));
+        r.Aim(0);
+        Assert.Equal(0, r.Target);
+        Assert.Equal(0, r.SlotTop());
+        Settle(r);
+        Assert.Equal(new[] { Bg, Color(1), Color(2), Color(3), Color(5) }, Enumerable.Range(0, 5).Select(i => Pixel(r, i * 10 + 5)).ToArray());
+    }
+
+    [Fact]
+    public void Rows_ease_rather_than_jump()
+    {
+        var r = new DragListRenderer(Setup(from: 0));
+        r.Aim(26);
+        r.Step(1 / 120.0);
+        Assert.False(r.Settled);
+        r.Render();
+        Assert.Equal(Color(2), Pixel(r, 10)); // row 2 has barely started moving up
+    }
+
+    [Fact]
+    public void Scroll_stays_within_the_content()
+    {
+        var r = new DragListRenderer(Setup(from: 0, viewHeight: 30, scroll: 10));
+        Assert.Equal(30, r.MaxScroll);
+        r.ScrollBy(100); Assert.Equal(30, r.ScrollPx);
+        r.ScrollBy(-100); Assert.Equal(0, r.ScrollPx);
+        r.ScrollBy(20);
+        r.Render();
+        Assert.Equal(Color(3), Pixel(r, 0)); // content row 20.. is at the top of the view
+    }
+
+    [Fact]
+    public void Edge_fade_blends_over_the_list_only_when_there_is_more_to_scroll()
+    {
+        var s = Setup(from: 0, viewHeight: 30);
+        s.HintBelow = Enumerable.Repeat(unchecked((int)0x80000000), W * 5).ToArray(); // 50% black
+        s.HintBelowHeight = 5;
+        s.HintBelowAlpha = 1;
+        var r = new DragListRenderer(s);
+        r.Render();
+        Assert.Equal(unchecked((int)0xFF000001), Pixel(r, 29)); // row 3's blue (3) under 50% black
+        r.ScrollBy(30); // at the bottom: the fade goes away
+        for (var i = 0; i < 10; i++) r.Step(0.05);
+        r.Render();
+        Assert.Equal(Bg, Pixel(r, 29));
+    }
+}

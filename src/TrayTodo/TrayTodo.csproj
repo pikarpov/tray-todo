@@ -20,4 +20,8 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="TrayTodo.Tests" />
+  </ItemGroup>
+
 </Project>
