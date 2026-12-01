@@ -31,7 +31,7 @@ taskkill.exe /IM TrayTodo.exe /F >/dev/null 2>&1 || true
 
 cd "$stage/src"
 "$dotnet" publish TrayTodo.csproj -nologo -c Release -r win-x64 --self-contained false \
-  -p:PublishSingleFile=true -p:DebugType=none -o "$dist_win"
+  -p:PublishSingleFile=true -p:PublishReadyToRun=true -p:DebugType=none -o "$dist_win"
 
 echo "Installed: $dist_win\\TrayTodo.exe"
 

@@ -175,8 +175,13 @@
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="Auto"/>
+                  <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
+                <!-- Checkmark on the right for checkable items (e.g. "Start with Windows") -->
+                <TextBlock x:Name="check" Grid.Column="2" Text="&#xE73E;" FontSize="12" Margin="16,0,0,0"
+                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Accent}" Visibility="Collapsed"/>
                 <TextBlock Grid.Column="1" Text="{TemplateBinding InputGestureText}" FontSize="12"
                            Foreground="{DynamicResource FgMuted}" Margin="28,0,0,0" VerticalAlignment="Center"/>
               </Grid>
@@ -184,6 +189,9 @@
             <ControlTemplate.Triggers>
               <Trigger Property="IsHighlighted" Value="True">
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource MenuHover}"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="check" Property="Visibility" Value="Visible"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Foreground" Value="{DynamicResource FgDone}"/>

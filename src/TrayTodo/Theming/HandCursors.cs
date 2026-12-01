@@ -79,13 +79,10 @@ static class HandCursors
     static Cursor Make(double scale, bool closed)
     {
         var size = (int)Math.Round(32 * scale);
-        var bgra = Render(scale, closed);
-        var stride = size * 4;
-        var pixels = new byte[stride * size];
-        bgra.CopyPixels(pixels, stride, 0);
+        var pixels = IconPacking.Pixels(Render(scale, closed), out _);
 
         var hotspot = (int)Math.Round(16.5 * scale); // palm center
-        return new Cursor(new MemoryStream(PackCur(pixels, size, hotspot, hotspot)), scaleWithDpi: false);
+        return new Cursor(new MemoryStream(IconPacking.Cur(pixels, size, hotspot, hotspot)), scaleWithDpi: false);
     }
 
     /// <summary>The cursor image itself (also used by --render-screenshot for a preview).</summary>
@@ -106,27 +103,5 @@ static class HandCursors
         var rtb = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
         rtb.Render(dv);
         return new FormatConvertedBitmap(rtb, PixelFormats.Bgra32, null, 0);
-    }
-
-    /// <summary>Single-image .cur: ICONDIR + ICONDIRENTRY (with hotspot) + 32-bit DIB + AND mask.</summary>
-    static byte[] PackCur(byte[] bgraTopDown, int size, int hotX, int hotY)
-    {
-        var stride = size * 4;
-        var maskStride = (size + 31) / 32 * 4;
-        var dibSize = 40 + stride * size + maskStride * size;
-
-        using var ms = new MemoryStream();
-        using var w = new BinaryWriter(ms);
-        w.Write((short)0); w.Write((short)2); w.Write((short)1);                    // ICONDIR: cursor, 1 image
-        w.Write((byte)(size >= 256 ? 0 : size)); w.Write((byte)(size >= 256 ? 0 : size));
-        w.Write((byte)0); w.Write((byte)0);
-        w.Write((short)hotX); w.Write((short)hotY);                                 // hotspot
-        w.Write(dibSize); w.Write(22);                                              // size, offset
-        w.Write(40); w.Write(size); w.Write(size * 2); w.Write((short)1); w.Write((short)32); // BITMAPINFOHEADER
-        w.Write(0); w.Write(stride * size + maskStride * size); w.Write(0); w.Write(0); w.Write(0); w.Write(0);
-        for (var y = size - 1; y >= 0; y--) w.Write(bgraTopDown, y * stride, stride); // bottom-up rows
-        w.Write(new byte[maskStride * size]);                                       // AND mask (alpha wins)
-        w.Flush();
-        return ms.ToArray();
     }
 }

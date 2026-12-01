@@ -110,8 +110,4 @@ static class Theme
         static double Lin(uint c) { var s = c / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
         return 0.2126 * Lin(rgb >> 16 & 0xFF) + 0.7152 * Lin(rgb >> 8 & 0xFF) + 0.0722 * Lin(rgb & 0xFF);
     }
-
-    /// <summary>For the WinForms tray menu.</summary>
-    public static System.Drawing.Color Gdi(uint rgb) =>
-        System.Drawing.Color.FromArgb((int)(rgb >> 16 & 0xFF), (int)(rgb >> 8 & 0xFF), (int)(rgb & 0xFF));
 }

@@ -14,7 +14,7 @@ mkdir -p "$stage" "$root/release"
 rsync -a --delete --exclude bin --exclude obj "$project/" "$stage/src/"
 cd "$stage/src"
 
-pub() { "$dotnet" publish TrayTodo.csproj -nologo -c Release -r win-x64 -p:PublishSingleFile=true -p:DebugType=none "$@"; }
+pub() { "$dotnet" publish TrayTodo.csproj -nologo -c Release -r win-x64 -p:PublishSingleFile=true -p:PublishReadyToRun=true -p:DebugType=none "$@"; }
 pub --self-contained false -o "$temp_win\\tray-todo-build\\rel-fd"
 pub --self-contained true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
     -o "$temp_win\\tray-todo-build\\rel-sc"

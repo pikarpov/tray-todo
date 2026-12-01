@@ -1,142 +1,208 @@
 using System;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Windows.Forms;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace TrayTodo;
 
-/// <summary>Notification-area icon with a right-click menu that follows the Windows theme.</summary>
+/// <summary>
+/// Notification-area icon via Shell_NotifyIcon on a hidden window (no WinForms). The right-click
+/// menu is a WPF ContextMenu, so it gets the app's Windows 11 menu style and follows the theme.
+/// </summary>
 sealed class TrayIcon : IDisposable
 {
-    readonly NotifyIcon _icon;
-    readonly ToolStripMenuItem _autostart;
+    const uint IconId = 1;
+    const int WM_TRAY = 0x8000 + 1; // WM_APP + 1
+    const int WM_CONTEXTMENU = 0x007B;
+    const int NIN_SELECT = 0x0400, NIN_KEYSELECT = 0x0401;
+    const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIM_SETVERSION = 4;
+    const uint NIF_MESSAGE = 0x01, NIF_ICON = 0x02, NIF_TIP = 0x04, NIF_SHOWTIP = 0x80;
+    const uint NOTIFYICON_VERSION_4 = 4;
+    const int SM_CXSMICON = 49;
+
+    readonly HwndSource _window;
+    readonly uint _taskbarCreated;
+    readonly Action _toggle;
+    readonly ContextMenu _menu;
+    readonly MenuItem _autostart;
     IntPtr _hIcon;
+    string _tip = "Tray Todo";
+    bool _disposed;
 
     public TrayIcon(Action open, Action toggle, Action history, Action openFolder, Action exit)
     {
-        var menu = new ContextMenuStrip
+        _toggle = toggle;
+
+        // Hidden top-level window (not message-only: those miss the TaskbarCreated broadcast).
+        _window = new HwndSource(new HwndSourceParameters("TrayTodo.Tray")
         {
-            Renderer = new ThemedRenderer(),
-            ShowImageMargin = false,
-            ShowCheckMargin = true,
-            Font = new Font("Segoe UI", 9.5f),
-        };
+            Width = 0, Height = 0, WindowStyle = 0, ExtendedWindowStyle = 0x80 /* WS_EX_TOOLWINDOW */,
+        });
+        _window.AddHook(WndProc);
+        _taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
 
-        var openItem = new ToolStripMenuItem("Open", null, (_, _) => open()) { Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
-        _autostart = new ToolStripMenuItem("Start with Windows") { CheckOnClick = true };
-        _autostart.Click += (_, _) => Autostart.Set(_autostart.Checked);
+        _autostart = new MenuItem { Header = "Start with Windows", IsCheckable = true };
+        _autostart.Click += (_, _) => Autostart.Set(_autostart.IsChecked);
+        _menu = new ContextMenu { Placement = PlacementMode.MousePoint };
+        _menu.Items.Add(Item("Open", open, bold: true));
+        _menu.Items.Add(Item("History", history));
+        _menu.Items.Add(new Separator());
+        _menu.Items.Add(Item("Open data folder", openFolder));
+        _menu.Items.Add(_autostart);
+        _menu.Items.Add(new Separator());
+        _menu.Items.Add(Item("Exit", exit));
 
-        menu.Items.Add(openItem);
-        menu.Items.Add(new ToolStripMenuItem("History", null, (_, _) => history()));
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Open data folder", null, (_, _) => openFolder()));
-        menu.Items.Add(_autostart);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => exit()));
-        menu.Opening += (_, _) => _autostart.Checked = Autostart.IsEnabled;
-
-        _icon = new NotifyIcon { Text = "Tray Todo", ContextMenuStrip = menu };
-        _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) toggle(); };
-        RefreshIcon();
-        _icon.Visible = true;
+        _hIcon = DrawIcon(Theme.IsLight);
+        Add();
     }
 
-    public void SetOpenCount(int open) =>
-        _icon.Text = open switch { 0 => "Tray Todo", 1 => "Tray Todo · 1 to do", _ => $"Tray Todo · {open} to do" };
+    static MenuItem Item(string header, Action action, bool bold = false)
+    {
+        var item = new MenuItem { Header = header };
+        if (bold) item.FontWeight = FontWeights.SemiBold;
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    public void SetOpenCount(int open)
+    {
+        _tip = open switch { 0 => "Tray Todo", 1 => "Tray Todo · 1 to do", _ => $"Tray Todo · {open} to do" };
+        Notify(NIM_MODIFY, NIF_TIP | NIF_SHOWTIP);
+    }
 
     /// <summary>Taskbar may be light or dark; pick a glyph colour that shows up on it. Call after <see cref="Theme.Apply"/>.</summary>
     public void RefreshIcon()
     {
         var old = _hIcon;
-        _icon.Icon = DrawIcon(Theme.IsLight, out _hIcon);
+        _hIcon = DrawIcon(Theme.IsLight);
+        Notify(NIM_MODIFY, NIF_ICON);
         if (old != IntPtr.Zero) Native.DestroyIcon(old);
     }
 
-    static Icon DrawIcon(bool light, out IntPtr hIcon)
+    void Add()
     {
-        var size = SystemInformation.SmallIconSize.Width;
-        var s = size / 16f;
-        using var bmp = new Bitmap(size, size);
-        using (var g = Graphics.FromImage(bmp))
+        // May fail early at sign-in before Explorer is up; TaskbarCreated re-adds it then.
+        if (!Notify(NIM_ADD, NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP)) return;
+        var data = Data(0);
+        data.uVersion = NOTIFYICON_VERSION_4;
+        Shell_NotifyIcon(NIM_SETVERSION, ref data);
+    }
+
+    bool Notify(uint message, uint flags)
+    {
+        var data = Data(flags);
+        return Shell_NotifyIcon(message, ref data);
+    }
+
+    NOTIFYICONDATAW Data(uint flags) => new()
+    {
+        cbSize = Marshal.SizeOf<NOTIFYICONDATAW>(),
+        hWnd = _window.Handle,
+        uID = IconId,
+        uFlags = flags,
+        uCallbackMessage = WM_TRAY,
+        hIcon = _hIcon,
+        szTip = _tip,
+    };
+
+    IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == _taskbarCreated) // Explorer restarted: the icon is gone, add it back
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            var color = light ? Color.FromArgb(28, 28, 28) : Color.White;
-            using var pen = new Pen(color, 1.5f * s) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
-            using var box = RoundedRect(new RectangleF(1.5f * s, 1.5f * s, 13f * s, 13f * s), 3.5f * s);
-            g.DrawPath(pen, box);
-            g.DrawLines(pen, new[] { new PointF(4.6f * s, 8.2f * s), new PointF(7f * s, 10.6f * s), new PointF(11.4f * s, 5.6f * s) });
+            Add();
+            return IntPtr.Zero;
         }
-        hIcon = bmp.GetHicon();
-        return Icon.FromHandle(hIcon);
+        if (msg != WM_TRAY) return IntPtr.Zero;
+
+        handled = true;
+        switch ((int)(lParam.ToInt64() & 0xFFFF)) // version 4: event in LOWORD(lParam)
+        {
+            case NIN_SELECT:
+            case NIN_KEYSELECT:
+                _toggle();
+                break;
+            case WM_CONTEXTMENU:
+                ShowMenu();
+                break;
+        }
+        return IntPtr.Zero;
     }
 
-    static GraphicsPath RoundedRect(RectangleF r, float radius)
+    void ShowMenu()
     {
-        var d = radius * 2;
-        var p = new GraphicsPath();
-        p.AddArc(r.X, r.Y, d, d, 180, 90);
-        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        p.CloseFigure();
-        return p;
+        _autostart.IsChecked = Autostart.IsEnabled;
+        // Standard tray-menu rule: own the foreground first, or the menu won't close on outside clicks.
+        Native.SetForegroundWindow(_window.Handle);
+        _menu.IsOpen = true;
     }
 
-    bool _disposed;
+    /// <summary>Outline checkbox glyph, drawn with WPF at the shell's small-icon size.</summary>
+    static IntPtr DrawIcon(bool lightTaskbar)
+    {
+        var dpi = Native.GetDpiForSystem();
+        var size = Native.GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+        if (size <= 0) size = 16;
+        var s = size / 16.0;
+
+        var pen = new Pen(lightTaskbar ? new SolidColorBrush(Color.FromRgb(28, 28, 28)) : Brushes.White, 1.5 * s)
+        {
+            LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round,
+        };
+        var check = new StreamGeometry();
+        using (var g = check.Open())
+        {
+            g.BeginFigure(new Point(4.6 * s, 8.2 * s), false, false);
+            g.PolyLineTo(new[] { new Point(7 * s, 10.6 * s), new Point(11.4 * s, 5.6 * s) }, true, true);
+        }
+
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.DrawRoundedRectangle(null, pen, new Rect(1.5 * s, 1.5 * s, 13 * s, 13 * s), 3.5 * s, 3.5 * s);
+            dc.DrawGeometry(null, pen, check);
+        }
+        var bmp = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+        bmp.Render(dv);
+
+        var dib = IconPacking.Dib(IconPacking.Pixels(bmp, out _), size);
+        return Native.CreateIconFromResourceEx(dib, (uint)dib.Length, true, 0x00030000, size, size, 0);
+    }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        _icon.Visible = false;
-        _icon.Dispose();
+        _menu.IsOpen = false;
+        Notify(NIM_DELETE, 0);
         if (_hIcon != IntPtr.Zero) Native.DestroyIcon(_hIcon);
         _hIcon = IntPtr.Zero;
+        _window.Dispose();
     }
 
-    /// <summary>Colors are read from <see cref="Theme"/> at paint time, so the menu follows theme changes.</summary>
-    sealed class ThemedRenderer : ToolStripProfessionalRenderer
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct NOTIFYICONDATAW
     {
-        public ThemedRenderer() : base(new ThemedColors()) { RoundedEdges = false; }
-
-        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
-        {
-            e.TextColor = Theme.Gdi(Theme.Get("Fg"));
-            base.OnRenderItemText(e);
-        }
-
-        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            var r = e.ImageRectangle;
-            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
-            using var pen = new Pen(Theme.Gdi(Theme.AccentFill), 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-            g.DrawLines(pen, new[] { new PointF(cx - 4, cy), new PointF(cx - 1, cy + 3), new PointF(cx + 4, cy - 3) });
-        }
+        public int cbSize;
+        public IntPtr hWnd;
+        public uint uID;
+        public uint uFlags;
+        public int uCallbackMessage;
+        public IntPtr hIcon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string szTip;
+        public uint dwState;
+        public uint dwStateMask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string szInfo;
+        public uint uVersion; // union with uTimeout
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string szInfoTitle;
+        public uint dwInfoFlags;
+        public Guid guidItem;
+        public IntPtr hBalloonIcon;
     }
 
-    sealed class ThemedColors : ProfessionalColorTable
-    {
-        static Color Bg => Theme.Gdi(Theme.Get("TipBg"));
-        static Color Hi => Theme.Gdi(Theme.Get("Pressed"));
-        static Color Line => Theme.Gdi(Theme.Get("TipBorder"));
-
-        public override Color ToolStripDropDownBackground => Bg;
-        public override Color ImageMarginGradientBegin => Bg;
-        public override Color ImageMarginGradientMiddle => Bg;
-        public override Color ImageMarginGradientEnd => Bg;
-        public override Color MenuBorder => Line;
-        public override Color MenuItemBorder => Hi;
-        public override Color MenuItemSelected => Hi;
-        public override Color MenuItemSelectedGradientBegin => Hi;
-        public override Color MenuItemSelectedGradientEnd => Hi;
-        public override Color MenuItemPressedGradientBegin => Hi;
-        public override Color MenuItemPressedGradientEnd => Hi;
-        public override Color SeparatorDark => Line;
-        public override Color SeparatorLight => Bg;
-        public override Color CheckBackground => Bg;
-        public override Color CheckSelectedBackground => Hi;
-        public override Color CheckPressedBackground => Hi;
-    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "Shell_NotifyIconW")]
+    static extern bool Shell_NotifyIcon(uint message, ref NOTIFYICONDATAW data);
 }

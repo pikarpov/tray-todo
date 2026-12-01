@@ -23,6 +23,7 @@ like the Wi-Fi and volume flyouts. Type your tasks and tick them off. Click away
   - Each task's language is picked automatically: Russian if it contains Cyrillic, otherwise your Windows display language.
 - **Plain-text storage:** tasks are saved in `%APPDATA%\TrayTodo\tasks.md` as Markdown checklists, so you can read, edit or sync them.
 - **Startup:** starts with Windows and is listed in the Start menu.
+- **Light:** about 10 MB of RAM and no CPU while it waits in the tray.
 
 ## Install
 

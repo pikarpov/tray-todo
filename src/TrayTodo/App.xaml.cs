@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Markup;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -24,10 +25,23 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Software rendering: for a 360x480 popup the CPU cost is negligible, and it avoids loading
+        // the GPU driver into the process, which reserves ~85 MB of memory on its own (measured
+        // with --mem-report: 114 MB private with GPU rendering vs 29 MB without).
+        // Set TRAYTODO_RENDER=gpu to opt back into hardware rendering.
+        if (!string.Equals(Environment.GetEnvironmentVariable("TRAYTODO_RENDER"), "gpu", StringComparison.OrdinalIgnoreCase))
+            RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+
         // WPF tags all text as en-US unless told otherwise, which also picks the spell-check
         // dictionary. Use the Windows display language instead. Must run before any element exists.
         FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),
             new FrameworkPropertyMetadata(XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.IetfLanguageTag)));
+
+        if (e.Args.Length == 2 && e.Args[0] == "--mem-report")
+        {
+            MemReport.Run(e.Args[1]); // shuts down when done
+            return;
+        }
 
         if (e.Args.Length == 2 && e.Args[0] == "--spell-test")
         {
@@ -51,8 +65,6 @@ public partial class App : Application
             Shutdown();
             return;
         }
-
-        System.Windows.Forms.Application.EnableVisualStyles();
 
         Theme.Apply();
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -88,6 +100,15 @@ public partial class App : Application
 
         if (!e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase))
             ShowDeferred(history: false);
+
+        // Drop startup residue once things settle, if the popup isn't open by then.
+        var settle = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        settle.Tick += (_, _) =>
+        {
+            settle.Stop();
+            if (_win is { IsVisible: false }) MemoryTrim.Run();
+        };
+        settle.Start();
     }
 
     // Fires for light/dark and accent changes (WM_SETTINGCHANGE "ImmersiveColorSet"), possibly off the UI thread.

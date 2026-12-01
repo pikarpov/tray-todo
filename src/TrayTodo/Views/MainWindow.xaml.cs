@@ -17,7 +17,6 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using System.Windows;
 using System;
-using Forms = System.Windows.Forms;
 
 namespace TrayTodo;
 
@@ -27,7 +26,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer _saveTimer;
     readonly DispatcherTimer _dayTimer;
     bool _dirty, _hiding, _historyMode;
-    Forms.Screen? _screen;
+    (Native.RECT Work, Native.RECT Bounds)? _monitor;
 
     public DateTime LastHiddenUtc { get; private set; }
     public bool AllowClose { get; set; }
@@ -79,7 +78,7 @@ public partial class MainWindow : Window
         EnsureTrailingEmpty();
         ShowToday();
 
-        _screen = Forms.Screen.FromPoint(Forms.Cursor.Position);
+        _monitor = Native.MonitorAtCursor();
         Reposition();
         Show();
         Activate();
@@ -97,6 +96,8 @@ public partial class MainWindow : Window
             SaveNow();
             LastHiddenUtc = DateTime.UtcNow;
             Hide();
+            // Hand memory back to Windows once the hide has settled; it sits in the tray until next time.
+            Dispatcher.InvokeAsync(MemoryTrim.Run, DispatcherPriority.ApplicationIdle);
         }
         finally { _hiding = false; }
     }
@@ -113,9 +114,7 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
 
-        var screen = _screen ?? Forms.Screen.PrimaryScreen!;
-        var work = screen.WorkingArea;
-        var bounds = screen.Bounds;
+        var (work, bounds) = _monitor ?? Native.MonitorAtCursor();
         Native.GetWindowRect(hwnd, out var r);
         int w = r.Right - r.Left, h = r.Bottom - r.Top;
         var m = (int)Math.Round(12 * VisualTreeHelper.GetDpi(this).DpiScaleX);
