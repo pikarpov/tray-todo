@@ -1,0 +1,148 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace TrayTodo;
+
+/// <summary>
+/// Tasks grouped by day, persisted as Markdown (%APPDATA%\TrayTodo\tasks.md):
+///
+///   # 2026-12-01
+///   - [ ] open task
+///   - [x] finished task
+///
+/// Rules: today's list is editable. When the day changes, unchecked tasks move
+/// to the new day; checked tasks stay attached to the day they were finished on.
+/// </summary>
+public sealed class TaskStore
+{
+    public static string DataDir =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TrayTodo");
+
+    public static string FilePath => Path.Combine(DataDir, "tasks.md");
+
+    const string DateFormat = "yyyy-MM-dd";
+
+    readonly SortedDictionary<DateOnly, List<TaskItem>> _past = new();
+    DateTime _lastWriteUtc;
+
+    public DateOnly Today { get; private set; } = CurrentDay();
+    public ObservableCollection<TaskItem> TodayItems { get; } = new();
+
+    static DateOnly CurrentDay() => DateOnly.FromDateTime(DateTime.Now);
+
+    /// <summary>Loads the file, then rolls over. Returns true if rollover changed anything.</summary>
+    public bool Load()
+    {
+        _past.Clear();
+        TodayItems.Clear();
+        Today = CurrentDay();
+
+        var days = new SortedDictionary<DateOnly, List<TaskItem>>();
+        if (File.Exists(FilePath))
+        {
+            List<TaskItem>? current = null;
+            foreach (var raw in File.ReadAllLines(FilePath))
+            {
+                var line = raw.Trim();
+                if (line.StartsWith("# ") &&
+                    DateOnly.TryParseExact(line[2..].Trim(), DateFormat, CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out var day))
+                {
+                    if (!days.TryGetValue(day, out current)) days[day] = current = new();
+                }
+                else if (current != null && line.Length > 6 && line.StartsWith("- ["))
+                {
+                    var mark = line[3];
+                    if (line[4] != ']' || line[5] != ' ') continue;
+                    var text = line[6..].Trim();
+                    if (text.Length == 0) continue;
+                    current.Add(new TaskItem { Text = text, Done = mark is 'x' or 'X' });
+                }
+            }
+            _lastWriteUtc = File.GetLastWriteTimeUtc(FilePath);
+        }
+
+        foreach (var (day, items) in days)
+        {
+            // Anything dated today or later (clock changes) is treated as today.
+            if (day >= Today) foreach (var i in items) TodayItems.Add(i);
+            else _past[day] = items;
+        }
+
+        return Rollover();
+    }
+
+    /// <summary>
+    /// If the date moved on, archive today's list and carry unchecked tasks forward.
+    /// Also sweeps any unchecked tasks left on past days. Returns true if anything moved.
+    /// </summary>
+    public bool Rollover()
+    {
+        var now = CurrentDay();
+        var changed = false;
+
+        if (now > Today)
+        {
+            var real = TodayItems.Where(i => !i.IsEmpty).ToList();
+            if (real.Count > 0) _past[Today] = real;
+            TodayItems.Clear();
+            Today = now;
+            changed = true;
+        }
+
+        var carry = new List<TaskItem>();
+        foreach (var day in _past.Keys.ToList())
+        {
+            var list = _past[day];
+            carry.AddRange(list.Where(i => !i.Done && !i.IsEmpty));
+            list.RemoveAll(i => !i.Done || i.IsEmpty);
+            if (list.Count == 0) _past.Remove(day);
+        }
+
+        for (var k = 0; k < carry.Count; k++) TodayItems.Insert(k, carry[k]);
+        return changed || carry.Count > 0;
+    }
+
+    /// <summary>Past days, newest first.</summary>
+    public List<(DateOnly Day, List<TaskItem> Items)> History() =>
+        _past.Reverse().Select(kv => (kv.Key, kv.Value.ToList())).ToList();
+
+    public void RemoveFromHistory(DateOnly day, TaskItem item)
+    {
+        if (!_past.TryGetValue(day, out var list)) return;
+        list.Remove(item);
+        if (list.Count == 0) _past.Remove(day);
+    }
+
+    public bool ChangedOnDisk() =>
+        File.Exists(FilePath) && File.GetLastWriteTimeUtc(FilePath) != _lastWriteUtc;
+
+    public void Save()
+    {
+        Directory.CreateDirectory(DataDir);
+        var sb = new StringBuilder();
+
+        void WriteDay(DateOnly day, IEnumerable<TaskItem> items)
+        {
+            var real = items.Where(i => !i.IsEmpty).ToList();
+            if (real.Count == 0) return;
+            sb.Append("# ").Append(day.ToString(DateFormat, CultureInfo.InvariantCulture)).Append('\n');
+            foreach (var i in real)
+                sb.Append(i.Done ? "- [x] " : "- [ ] ").Append(i.Text.Trim()).Append('\n');
+            sb.Append('\n');
+        }
+
+        WriteDay(Today, TodayItems);
+        foreach (var day in _past.Keys.Reverse()) WriteDay(day, _past[day]);
+
+        var tmp = FilePath + ".tmp";
+        File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+        File.Move(tmp, FilePath, overwrite: true);
+        _lastWriteUtc = File.GetLastWriteTimeUtc(FilePath);
+    }
+}

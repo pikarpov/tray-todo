@@ -1,0 +1,128 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace TrayTodo;
+
+public partial class App : Application
+{
+    EventWaitHandle? _showSignal;
+    TrayIcon? _tray;
+    MainWindow? _win;
+    TaskStore? _store;
+    volatile bool _exiting;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        // Single instance: a second launch just asks the running one to open its popup.
+        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\TrayTodo.Show", out var createdNew);
+        if (!createdNew)
+        {
+            Native.AllowSetForegroundWindow(-1);
+            _showSignal.Set();
+            Shutdown();
+            return;
+        }
+
+        System.Windows.Forms.Application.EnableVisualStyles();
+
+        _store = new TaskStore();
+        var rolled = _store.Load();
+
+        _win = new MainWindow(_store);
+        new WindowInteropHelper(_win).EnsureHandle(); // create the HWND now so the first open is instant
+
+        _tray = new TrayIcon(
+            open: () => ShowDeferred(history: false),
+            toggle: Toggle,
+            history: () => ShowDeferred(history: true),
+            openFolder: OpenDataFolder,
+            exit: ExitApp);
+
+        _win.OpenCountChanged += n => _tray.SetOpenCount(n);
+        _win.RefreshFooter();
+        if (rolled) _win.MarkDirty();
+
+        FirstRunSetup();
+
+        var listener = new Thread(() =>
+        {
+            while (_showSignal.WaitOne() && !_exiting)
+                Dispatcher.InvokeAsync(() => ShowDeferred(history: false));
+        }) { IsBackground = true, Name = "TrayTodo.ShowSignal" };
+        listener.Start();
+
+        SessionEnding += (_, _) => _win.SaveNow();
+
+        if (!e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase))
+            ShowDeferred(history: false);
+    }
+
+    void Toggle()
+    {
+        if (_win == null) return;
+        if (_win.IsVisible) _win.HidePopup();
+        // Clicking the tray icon while open first deactivates (hides) the popup, then delivers
+        // the click — don't immediately reopen it.
+        else if ((DateTime.UtcNow - _win.LastHiddenUtc).TotalMilliseconds < 400) { }
+        else _win.ShowPopup();
+    }
+
+    void ShowDeferred(bool history) =>
+        // Deferred so a closing tray menu can't steal activation and instantly hide the popup.
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (_win == null) return;
+            if (!_win.IsVisible) _win.ShowPopup();
+            if (history) _win.ShowHistory();
+        }, DispatcherPriority.Background);
+
+    static void FirstRunSetup()
+    {
+        Directory.CreateDirectory(TaskStore.DataDir);
+        var marker = Path.Combine(TaskStore.DataDir, ".installed");
+        if (!File.Exists(marker))
+        {
+            Autostart.Set(true);
+            File.WriteAllText(marker, DateTime.Now.ToString("O"));
+        }
+        else
+        {
+            Autostart.RefreshPath();
+        }
+    }
+
+    static void OpenDataFolder()
+    {
+        Directory.CreateDirectory(TaskStore.DataDir);
+        var args = File.Exists(TaskStore.FilePath) ? $"/select,\"{TaskStore.FilePath}\"" : $"\"{TaskStore.DataDir}\"";
+        Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+    }
+
+    void ExitApp()
+    {
+        _exiting = true;
+        if (_win != null)
+        {
+            _win.SaveNow();
+            _win.AllowClose = true;
+            _win.Close();
+        }
+        _tray?.Dispose();
+        Shutdown();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _win?.SaveNow();
+        _tray?.Dispose();
+        base.OnExit(e);
+    }
+}
