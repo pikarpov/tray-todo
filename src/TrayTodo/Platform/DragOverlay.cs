@@ -97,26 +97,59 @@ sealed class DragOverlay : IDisposable
 
     public void Dispose() => _stop = true;
 
+    /// <summary>Set once both windows show their first frame (diagnostics: time to first frame).</summary>
+    public readonly ManualResetEventSlim Shown = new();
+
+    /// <summary>Diagnostics: ms from construction to each start-up step on the overlay thread (thread running, list window, ghost window, surfaces, list rendered, list presented, ghost presented, shown).</summary>
+    public readonly double[] StartupMs = new double[8];
+    /// <summary>Diagnostics: CPU cycles the overlay thread used from its start until shown.</summary>
+    public ulong StartupCycles;
+    /// <summary>Diagnostics: CPU cycles the overlay thread used in all, once it has ended.</summary>
+    public ulong RunCycles;
+    ulong _startCycles;
+    readonly long _created = Stopwatch.GetTimestamp();
+    /// <summary>Diagnostics: CPU cycles each start-up step took (as in <see cref="StartupMs"/>).</summary>
+    public readonly ulong[] StartupStepCycles = new ulong[8];
+    ulong _lastCycles;
+    void Mark(int step)
+    {
+        StartupMs[step] = Stopwatch.GetElapsedTime(_created).TotalMilliseconds;
+        var c = ThreadCycles();
+        StartupStepCycles[step] = step == 0 ? 0 : c - _lastCycles;
+        _lastCycles = c;
+    }
+
     void Run()
     {
         IntPtr listWnd = IntPtr.Zero, ghostWnd = IntPtr.Zero;
         Surface? listSurface = null, ghostSurface = null;
         try
         {
+            var cycles0 = _startCycles = ThreadCycles();
+            Mark(0);
             int w = _setup.Width, vh = _setup.ViewHeight;
             listWnd = Create(_listX, _listY, w, vh);
+            Mark(1);
             ghostWnd = Create(_ghost.X, _ghost.Y, _ghost.Width, _ghost.Height);
             if (listWnd == IntPtr.Zero || ghostWnd == IntPtr.Zero) return;
+            Mark(2);
             listSurface = new Surface(w, vh);
             ghostSurface = new Surface(_ghost.Width, _ghost.Height);
+            Mark(3);
 
             int dirtyTop, dirtyBottom;
             lock (_sync) _list.Render(listSurface.Pixels, out dirtyTop, out dirtyBottom);
+            Mark(4);
             listSurface.Present(listWnd, _listX, _listY, 0, vh, opaque: true);
+            Mark(5);
             _ghost.Pixels.CopyTo(ghostSurface.Pixels);
             ghostSurface.Present(ghostWnd, _ghost.X, _ghost.Y, 0, _ghost.Height, opaque: false);
+            Mark(6);
             ShowWindow(listWnd, SW_SHOWNOACTIVATE);
             ShowWindow(ghostWnd, SW_SHOWNOACTIVATE); // shown last: on top of the list
+            Mark(7);
+            StartupCycles = ThreadCycles() - cycles0;
+            Shown.Set();
 
             var ghostY = _ghost.Y;
             var minY = _listY - _ghost.Pad;
@@ -201,6 +234,7 @@ sealed class DragOverlay : IDisposable
         }
         finally
         {
+            RunCycles = ThreadCycles() - _startCycles;
             // Both go in the same frame, revealing WPF underneath.
             if (ghostWnd != IntPtr.Zero) DestroyWindow(ghostWnd);
             if (listWnd != IntPtr.Zero) DestroyWindow(listWnd);
@@ -354,4 +388,9 @@ sealed class DragOverlay : IDisposable
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetModuleHandleW")] static extern IntPtr GetModuleHandle(string? name);
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
+    [DllImport("kernel32.dll")] static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+
+    /// <summary>CPU cycles the calling thread has used so far (diagnostics: precise, unlike thread times).</summary>
+    public static ulong ThreadCycles() => QueryThreadCycleTime(GetCurrentThread(), out var c) ? c : 0;
 }

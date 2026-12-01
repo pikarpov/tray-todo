@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -43,6 +44,83 @@ static class Bench
             win.ShowToday();
             await Idle();
             lines.AppendLine($"first show: {first.Elapsed.TotalMilliseconds:N0} ms (process start to here {(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds:N0} ms)");
+
+            // G. What picking up a task costs, step by step (as Grip_MouseDown does it), on a short
+            //    list and a long one, first grab vs later ones (median of 15).
+            {
+                lines.AppendLine("grab, ms. UI thread: snapshot row | bake ghost | lift | overlay ctor || overlay thread, since ctor: running | list wnd | ghost wnd | surfaces | list drawn | list up | ghost up | shown || prefetch (UI, deferred) || UI wall total | UI CPU | overlay CPU || [old: bake with effect] | process CPU (15.6 ms clock: mean) || overlay CPU per step: list wnd | ghost wnd | surfaces | list drawn | list up | ghost up | shown");
+                async Task Series(string name, TaskItem item)
+                {
+                    var first = await Grab(win, item);
+                    var later = new List<double[]>();
+                    for (var i = 0; i < 15; i++) later.Add(await Grab(win, item));
+                    var med = Enumerable.Range(0, first.Length).Select(c => later.Select(x => x[c]).OrderBy(v => v).ElementAt(later.Count / 2)).ToArray();
+                    med[17] = later.Average(x => x[17]); // CPU: the clock is coarse (15.6 ms), so the mean
+                    string Fmt(double[] v) => string.Join(" ", v.Select(x => $"{x,5:N1}"));
+                    lines.AppendLine($"  {name,-12} 1st  {Fmt(first)}");
+                    lines.AppendLine($"  {name,-12} med  {Fmt(med)}");
+                }
+                // The ghost made with the cached shadow vs through the effect, pixel by pixel: every
+                // row (one with three lines too), at the screen's scale and at others.
+                var tall = new TaskItem { Text = "A long task that wraps onto more than one line, so its row is taller than the others are, and the shadow has to fit it" };
+                store.TodayItems.Insert(2, tall);
+                await Idle();
+                var scales = new[] { VisualTreeHelper.GetDpi(win).DpiScaleY, 1.0, 1.25, 1.75, 2.0 };
+                var dir0 = Path.GetDirectoryName(Path.GetFullPath(outFile))!;
+                foreach (var hovered in new[] { true, false })
+                foreach (var scale in scales)
+                {
+                    var sdpi = new DpiScale(scale, scale);
+                    int rowsSeen = 0, fast = 0, differ = 0, worst = 0, total = 0;
+                    foreach (var it in store.TodayItems)
+                    {
+                        if (win.TaskListContainer(it) is not FrameworkElement rr) continue;
+                        Hover(rr, hovered);
+                        var snapshot = DragGhost.Snapshot(rr, sdpi);
+                        Hover(rr, false);
+                        // At a scale other than the screen's, layout isn't rounded to its pixels: size
+                        // the card to the snapshot's pixels, as layout rounding would.
+                        double gw = scale == scales[0] ? rr.ActualWidth : snapshot.PixelWidth / scale;
+                        double gh = scale == scales[0] ? rr.ActualHeight : snapshot.PixelHeight / scale;
+                        var a = DragGhost.Bake(snapshot, gw, gh, sdpi);
+                        if (DragGhost.LastWasCached) fast++;
+                        var b = DragGhost.BakeWithEffect(snapshot, gw, gh, sdpi);
+                        rowsSeen++;
+                        if (a.Width != b.Width || a.Height != b.Height) { lines.AppendLine($"  ghost size differs at {scale}: {a.Width}x{a.Height} vs {b.Width}x{b.Height}"); continue; }
+                        total += a.Pixels.Length;
+                        for (var i = 0; i < a.Pixels.Length; i++)
+                        {
+                            var d = 0;
+                            for (var c = 0; c < 32; c += 8) d = Math.Max(d, Math.Abs(((a.Pixels[i] >> c) & 0xFF) - ((b.Pixels[i] >> c) & 0xFF)));
+                            if (d > 0) differ++;
+                            worst = Math.Max(worst, d);
+                        }
+                        if (hovered && scale == scales[0] && (it == tall || it == store.TodayItems[1]))
+                        {
+                            var name = it == tall ? "tall" : "row";
+                            SavePng(Path.Combine(dir0, $"ghost-{name}-cached.png"), a.Pixels, a.Width, a.Height, sdpi, premultiplied: true);
+                            SavePng(Path.Combine(dir0, $"ghost-{name}-effect.png"), b.Pixels, b.Width, b.Height, sdpi, premultiplied: true);
+                        }
+                    }
+                    lines.AppendLine($"ghost cached vs effect, {(hovered ? "hovered" : "plain  ")} rows, scale {scale:0.##}: {rowsSeen} rows ({fast} via cache), {differ} of {total} px differ, largest channel difference {worst}");
+                }
+                store.TodayItems.Remove(tall);
+                await Idle();
+
+                await Series("short (7)", store.TodayItems[1]);
+                lines.AppendLine("  " + await Hold(win, store.TodayItems[1]));
+
+                var extras = Enumerable.Range(0, 200).Select(i => new TaskItem { Text = $"Extra {i}" }).ToList();
+                foreach (var x in extras) store.TodayItems.Insert(store.TodayItems.Count - 1, x);
+                await Idle();
+                win.TodayView.ScrollToEnd();
+                await Idle();
+                await Task.Delay(300);
+                await Series($"long ({store.TodayItems.Count})", store.TodayItems[^8]);
+                foreach (var x in extras) store.TodayItems.Remove(x);
+                win.TodayView.ScrollToHome();
+                await Idle();
+            }
 
             // 0. Slide animation pacing: all today rows slide at once (like making room during a
             //    drag); count distinct frames and the longest gap between them.
@@ -254,11 +332,141 @@ static class Bench
         }
     }
 
-    static void SavePng(string path, int[] pixels, int w, int h, DpiScale dpi)
+    /// <summary>One grab of <paramref name="item"/>, the steps Grip_MouseDown takes, timed (ms); then dropped again.</summary>
+    static async Task<double[]> Grab(MainWindow win, TaskItem item)
+    {
+        await Idle();
+        var row = (FrameworkElement)win.TaskListContainer(item)!;
+        Hover(row, true); // the pointer is on the row's grip when it is grabbed
+        var dpi = VisualTreeHelper.GetDpi(win);
+        var old = Stopwatch.StartNew(); // the old way, for comparison: not part of the grab
+        DragGhost.BakeWithEffect(DragGhost.Snapshot(row), row.ActualWidth, row.ActualHeight, dpi);
+        var oldMs = old.Elapsed.TotalMilliseconds;
+        await Idle();
+
+        var proc = Process.GetCurrentProcess();
+        var cpu0 = proc.TotalProcessorTime;
+        var cycles0 = DragOverlay.ThreadCycles();
+        var clock = Stopwatch.StartNew();
+        var t = new double[4];
+        var mark = 0.0;
+        double Lap() { var now = clock.Elapsed.TotalMilliseconds; var d = now - mark; mark = now; return d; }
+        var snap = DragGhost.Snapshot(row);
+        t[0] = Lap();
+        var ghostImage = DragGhost.Bake(snap, row.ActualWidth, row.ActualHeight, dpi);
+        t[1] = Lap();
+        var setup = win.LiftForDrag(item, row);
+        t[2] = Lap();
+        var view = win.TodayView.PointToScreen(new Point(0, 0));
+        var rowScreen = row.PointToScreen(new Point(0, 0));
+        var pad = (int)Math.Round(DragGhost.Pad * dpi.DpiScaleY);
+        var ghost = new DragOverlay.Ghost
+        {
+            Pixels = ghostImage.Pixels, Width = ghostImage.Width, Height = ghostImage.Height,
+            X = (int)Math.Round(rowScreen.X) - pad, Y = (int)Math.Round(rowScreen.Y) - pad, Pad = pad, Grab = 10,
+        };
+        var overlay = new DragOverlay(setup, (int)Math.Round(view.X), (int)Math.Round(view.Y), dpi.DpiScaleY, ghost, _ => { }, null);
+        t[3] = Lap();
+        var uiCycles = DragOverlay.ThreadCycles() - cycles0;
+        overlay.Shown.Wait(2000);
+        var sw = Stopwatch.StartNew();
+        var c1 = DragOverlay.ThreadCycles();
+        win.PrefetchAround((int)Math.Round(setup.Scroll)); // queued at Background priority right after the grab
+        var prefetch = sw.Elapsed.TotalMilliseconds;
+        uiCycles += DragOverlay.ThreadCycles() - c1;
+        var cpu = (proc.TotalProcessorTime - cpu0).TotalMilliseconds; // the overlay's frame loop runs on from here: excluded as far as possible
+        overlay.Dispose();
+        Hover(row, false);
+        item.IsDragging = false;
+        win.ReleaseLift();
+        await Idle();
+        await Task.Delay(50);
+        return [.. t, .. overlay.StartupMs, prefetch, t.Sum() + prefetch, uiCycles / CyclesPerMs, overlay.StartupCycles / CyclesPerMs, oldMs, cpu,
+            .. overlay.StartupStepCycles.Skip(1).Select(c => c / CyclesPerMs)];
+    }
+
+    /// <summary>For scale: a grab held still for 1 s (no pointer movement: the overlay idles at the display rate), CPU used.</summary>
+    static async Task<string> Hold(MainWindow win, TaskItem item)
+    {
+        await Idle();
+        var proc = Process.GetCurrentProcess();
+        var idleCpu = "";
+        for (var k = 0; k < 3; k++)
+        {
+            var idle0 = proc.TotalProcessorTime;
+            await Task.Delay(1000);
+            proc.Refresh();
+            idleCpu += $" {(proc.TotalProcessorTime - idle0).TotalMilliseconds:N0}";
+        }
+        var row = (FrameworkElement)win.TaskListContainer(item)!;
+        var dpi = VisualTreeHelper.GetDpi(win);
+        var cpu0 = proc.TotalProcessorTime;
+        var ui0 = DragOverlay.ThreadCycles();
+        var ghostImage = DragGhost.Bake(DragGhost.Snapshot(row), row.ActualWidth, row.ActualHeight, dpi);
+        var setup = win.LiftForDrag(item, row);
+        var view = win.TodayView.PointToScreen(new Point(0, 0));
+        var pad = (int)Math.Round(DragGhost.Pad * dpi.DpiScaleY);
+        var rowScreen = row.PointToScreen(new Point(0, 0));
+        var ghost = new DragOverlay.Ghost
+        {
+            Pixels = ghostImage.Pixels, Width = ghostImage.Width, Height = ghostImage.Height,
+            X = (int)Math.Round(rowScreen.X) - pad, Y = (int)Math.Round(rowScreen.Y) - pad, Pad = pad, Grab = 10,
+        };
+        var overlay = new DragOverlay(setup, (int)Math.Round(view.X), (int)Math.Round(view.Y), dpi.DpiScaleY, ghost, _ => { }, null);
+        await Task.Delay(1000);
+        overlay.Dispose();
+        await Task.Delay(100);
+        var cpu = (proc.TotalProcessorTime - cpu0).TotalMilliseconds;
+        var ui = (DragOverlay.ThreadCycles() - ui0) / CyclesPerMs;
+        item.IsDragging = false;
+        win.ReleaseLift();
+        await Idle();
+        return $"held 1 s: process CPU {cpu:N0} ms, of which UI thread {ui:N0} ms, overlay thread {overlay.RunCycles / CyclesPerMs:N0} ms; before it, three idle seconds: process{idleCpu} ms";
+    }
+
+    static double _cyclesPerMs;
+    /// <summary>Thread cycles per ms of busy time, measured once by spinning.</summary>
+    static double CyclesPerMs
+    {
+        get
+        {
+            if (_cyclesPerMs > 0) return _cyclesPerMs;
+            var best = 0.0;
+            for (var k = 0; k < 5; k++)
+            {
+                var c0 = DragOverlay.ThreadCycles();
+                var sw = Stopwatch.StartNew();
+                while (sw.Elapsed.TotalMilliseconds < 20) { }
+                best = Math.Max(best, (DragOverlay.ThreadCycles() - c0) / sw.Elapsed.TotalMilliseconds);
+            }
+            return _cyclesPerMs = best;
+        }
+    }
+
+    /// <summary>Gives a row its hover look (as when the pointer is on it), or takes it away.</summary>
+    static void Hover(FrameworkElement container, bool on)
+    {
+        var cp = (ContentPresenter)container;
+        var row = (Border)cp.ContentTemplate.FindName("row", cp);
+        var grip = (UIElement)cp.ContentTemplate.FindName("grip", cp);
+        if (on)
+        {
+            row.SetCurrentValue(Border.BackgroundProperty, row.FindResource("RowHover"));
+            grip.SetCurrentValue(UIElement.VisibilityProperty, Visibility.Visible);
+        }
+        else
+        {
+            row.InvalidateProperty(Border.BackgroundProperty);
+            grip.InvalidateProperty(UIElement.VisibilityProperty);
+        }
+        container.UpdateLayout();
+    }
+
+    static void SavePng(string path, int[] pixels, int w, int h, DpiScale dpi, bool premultiplied = false)
     {
         var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
         png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(
-            w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Bgra32, null, pixels, w * 4)));
+            w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, premultiplied ? PixelFormats.Pbgra32 : PixelFormats.Bgra32, null, pixels, w * 4)));
         using var fs = File.Create(path);
         png.Save(fs);
     }
