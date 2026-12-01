@@ -1,0 +1,85 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+
+namespace TrayTodo;
+
+/// <summary>
+/// `TrayTodo.exe --render-screenshot &lt;dir&gt;` renders the popup offscreen with sample tasks to
+/// popup-dark.png and popup-light.png (for the README). Never touches the real tasks file.
+/// </summary>
+static class Screenshot
+{
+    const double Scale = 2; // render at 2x for crisp images
+
+    public static void Render(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        RenderOne(Path.Combine(dir, "popup-dark.png"), light: false, accent: 0x60CDFF);
+        RenderOne(Path.Combine(dir, "popup-light.png"), light: true, accent: 0x005FB8);
+    }
+
+    static void RenderOne(string path, bool light, uint accent)
+    {
+        Theme.Apply(light, accent);
+
+        var store = new TaskStore { ReadOnly = true };
+        store.TodayItems.Add(new TaskItem { Text = "Item 1", Done = true });
+        store.TodayItems.Add(new TaskItem { Text = "Item 2" });
+        store.TodayItems.Add(new TaskItem { Text = "Item 3", Done = true });
+        store.TodayItems.Add(new TaskItem { Text = "Item 4" });
+        store.TodayItems.Add(new TaskItem { Text = "Item 5" });
+
+        var win = new MainWindow(store);
+        win.ShowToday();
+        var content = (UIElement)win.Content;
+        win.Content = null;
+
+        var res = Application.Current.Resources;
+        var panel = new Border
+        {
+            Width = win.Width,
+            Height = win.Height,
+            CornerRadius = new CornerRadius(8),
+            Background = (Brush)res["Bg"],
+            BorderBrush = (Brush)res["TipBorder"],
+            BorderThickness = new Thickness(1),
+            Child = content,
+        };
+        TextElement.SetFontFamily(panel, win.FontFamily);
+        TextElement.SetFontSize(panel, win.FontSize);
+        TextElement.SetForeground(panel, (Brush)res["Fg"]);
+
+        // Soft shadow like a Windows 11 flyout, on a transparent canvas.
+        var shadow = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Background = (Brush)res["Bg"],
+            Effect = new DropShadowEffect { BlurRadius = 32, ShadowDepth = 8, Direction = 270, Opacity = light ? 0.18 : 0.45 },
+        };
+        var root = new Grid { Margin = new Thickness(32, 24, 32, 44) };
+        root.Children.Add(shadow);
+        root.Children.Add(panel);
+
+        root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        root.Arrange(new Rect(root.DesiredSize));
+        root.UpdateLayout();
+
+        var w = root.DesiredSize.Width;
+        var h = root.DesiredSize.Height;
+        var bmp = new RenderTargetBitmap((int)(w * Scale), (int)(h * Scale), 96 * Scale, 96 * Scale, PixelFormats.Pbgra32);
+        bmp.Render(root);
+
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bmp));
+        using var fs = File.Create(path);
+        png.Save(fs);
+
+        win.AllowClose = true;
+        win.Close();
+    }
+}

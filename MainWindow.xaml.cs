@@ -116,7 +116,7 @@ public partial class MainWindow : Window
 
     // ---------- views ----------
 
-    void ShowToday()
+    internal void ShowToday()
     {
         _historyMode = false;
         TodayView.Visibility = Visibility.Visible;

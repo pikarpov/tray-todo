@@ -30,6 +30,9 @@ public sealed class TaskStore
     readonly SortedDictionary<DateOnly, List<TaskItem>> _past = new();
     DateTime _lastWriteUtc;
 
+    /// <summary>When true, <see cref="Save"/> does nothing (screenshot rendering with sample data).</summary>
+    public bool ReadOnly { get; init; }
+
     public DateOnly Today { get; private set; } = CurrentDay();
     public ObservableCollection<TaskItem> TodayItems { get; } = new();
 
@@ -124,6 +127,7 @@ public sealed class TaskStore
 
     public void Save()
     {
+        if (ReadOnly) return;
         Directory.CreateDirectory(DataDir);
         var sb = new StringBuilder();
 

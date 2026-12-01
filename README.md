@@ -3,6 +3,8 @@
 A tiny to-do list that lives in the Windows system tray. Click the icon and a small popup opens above the clock,
 like the Wi-Fi and volume flyouts. Type your tasks and tick them off. Click away and it's gone.
 
+<p align="center"><img src="docs/screenshot.png" alt="Tray Todo popup in dark and light mode" width="720"></p>
+
 ## Features
 
 - **Line-by-line editing:** each task is a checkbox and a line of text.
@@ -16,10 +18,20 @@ like the Wi-Fi and volume flyouts. Type your tasks and tick them off. Click away
 - **Plain-text storage:** tasks are saved in `%APPDATA%\TrayTodo\tasks.md` as Markdown checklists, so you can read, edit or sync them.
 - **Startup:** starts with Windows and is listed in the Start menu.
 
-## Requirements
+## Install
 
-- Windows 10 or 11
-- [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
+Download an exe from the [latest release](https://github.com/pikarpov/tray-todo/releases/latest):
+
+| File | Size | Needs |
+|---|---|---|
+| `TrayTodo-standalone.exe` | ~75 MB | Nothing, just run it |
+| `TrayTodo.exe` | ~0.3 MB | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+
+Put it somewhere permanent, such as `%LOCALAPPDATA%\Programs\TrayTodo\`, and run it. On first run it sets itself up to
+start with Windows and adds a Start menu entry. The exe isn't code-signed, so Windows SmartScreen may warn the
+first time. To run it anyway, click **More info → Run anyway**.
+
+Requires Windows 10 or 11.
 
 ## Build
 
@@ -28,6 +40,7 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
 ```
 
 From WSL, `./build.sh` builds with the Windows SDK, installs to `%LOCALAPPDATA%\Programs\TrayTodo` and restarts the app.
+`./release.sh` builds both release exes into `release/`.
 
 ## Tip
 

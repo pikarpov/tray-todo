@@ -43,10 +43,12 @@ static class Theme
 
     public static uint Get(string key) => (IsLight ? Light : Dark)[key];
 
-    public static void Apply()
+    /// <param name="forceLight">Override the Windows mode (screenshots).</param>
+    /// <param name="accent">Override the accent fill, 0xRRGGBB (screenshots).</param>
+    public static void Apply(bool? forceLight = null, uint? accent = null)
     {
-        IsLight = ReadDword(PersonalizeKey, "SystemUsesLightTheme") == 1;
-        AccentFill = ReadAccent(IsLight);
+        IsLight = forceLight ?? ReadDword(PersonalizeKey, "SystemUsesLightTheme") == 1;
+        AccentFill = accent ?? ReadAccent(IsLight);
 
         var res = Application.Current.Resources;
         foreach (var (key, rgb) in IsLight ? Light : Dark) res[key] = Brush(rgb);

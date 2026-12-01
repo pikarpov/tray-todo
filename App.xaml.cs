@@ -24,6 +24,13 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        if (e.Args.Length == 2 && e.Args[0] == "--render-screenshot")
+        {
+            Screenshot.Render(e.Args[1]);
+            Shutdown();
+            return;
+        }
+
         // Single instance: a second launch just asks the running one to open its popup.
         _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\TrayTodo.Show", out var createdNew);
         if (!createdNew)
