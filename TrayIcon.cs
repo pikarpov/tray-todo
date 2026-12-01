@@ -2,11 +2,10 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
 namespace TrayTodo;
 
-/// <summary>Notification-area icon with a dark right-click menu.</summary>
+/// <summary>Notification-area icon with a right-click menu that follows the Windows theme.</summary>
 sealed class TrayIcon : IDisposable
 {
     readonly NotifyIcon _icon;
@@ -17,7 +16,7 @@ sealed class TrayIcon : IDisposable
     {
         var menu = new ContextMenuStrip
         {
-            Renderer = new DarkRenderer(),
+            Renderer = new ThemedRenderer(),
             ShowImageMargin = false,
             ShowCheckMargin = true,
             Font = new Font("Segoe UI", 9.5f),
@@ -40,31 +39,17 @@ sealed class TrayIcon : IDisposable
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) toggle(); };
         RefreshIcon();
         _icon.Visible = true;
-
-        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
     }
 
     public void SetOpenCount(int open) =>
         _icon.Text = open switch { 0 => "Tray Todo", 1 => "Tray Todo · 1 to do", _ => $"Tray Todo · {open} to do" };
 
-    void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) => RefreshIcon();
-
-    /// <summary>Taskbar may be light or dark; pick a glyph colour that shows up on it.</summary>
-    void RefreshIcon()
+    /// <summary>Taskbar may be light or dark; pick a glyph colour that shows up on it. Call after <see cref="Theme.Apply"/>.</summary>
+    public void RefreshIcon()
     {
         var old = _hIcon;
-        _icon.Icon = DrawIcon(LightTaskbar(), out _hIcon);
+        _icon.Icon = DrawIcon(Theme.IsLight, out _hIcon);
         if (old != IntPtr.Zero) Native.DestroyIcon(old);
-    }
-
-    static bool LightTaskbar()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            return key?.GetValue("SystemUsesLightTheme") is int v && v == 1;
-        }
-        catch { return false; }
     }
 
     static Icon DrawIcon(bool light, out IntPtr hIcon)
@@ -103,20 +88,20 @@ sealed class TrayIcon : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _icon.Visible = false;
         _icon.Dispose();
         if (_hIcon != IntPtr.Zero) Native.DestroyIcon(_hIcon);
         _hIcon = IntPtr.Zero;
     }
 
-    sealed class DarkRenderer : ToolStripProfessionalRenderer
+    /// <summary>Colors are read from <see cref="Theme"/> at paint time, so the menu follows theme changes.</summary>
+    sealed class ThemedRenderer : ToolStripProfessionalRenderer
     {
-        public DarkRenderer() : base(new DarkColors()) { RoundedEdges = false; }
+        public ThemedRenderer() : base(new ThemedColors()) { RoundedEdges = false; }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor = Color.FromArgb(240, 240, 240);
+            e.TextColor = Theme.Gdi(Theme.Get("Fg"));
             base.OnRenderItemText(e);
         }
 
@@ -126,16 +111,16 @@ sealed class TrayIcon : IDisposable
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var r = e.ImageRectangle;
             float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
-            using var pen = new Pen(Color.FromArgb(96, 205, 255), 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            using var pen = new Pen(Theme.Gdi(Theme.AccentFill), 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
             g.DrawLines(pen, new[] { new PointF(cx - 4, cy), new PointF(cx - 1, cy + 3), new PointF(cx + 4, cy - 3) });
         }
     }
 
-    sealed class DarkColors : ProfessionalColorTable
+    sealed class ThemedColors : ProfessionalColorTable
     {
-        static readonly Color Bg = Color.FromArgb(43, 43, 43);
-        static readonly Color Hi = Color.FromArgb(61, 61, 61);
-        static readonly Color Line = Color.FromArgb(70, 70, 70);
+        static Color Bg => Theme.Gdi(Theme.Get("TipBg"));
+        static Color Hi => Theme.Gdi(Theme.Get("Pressed"));
+        static Color Line => Theme.Gdi(Theme.Get("TipBorder"));
 
         public override Color ToolStripDropDownBackground => Bg;
         public override Color ImageMarginGradientBegin => Bg;

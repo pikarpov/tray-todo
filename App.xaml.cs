@@ -6,6 +6,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace TrayTodo;
 
@@ -32,6 +33,9 @@ public partial class App : Application
         }
 
         System.Windows.Forms.Application.EnableVisualStyles();
+
+        Theme.Apply();
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
         _store = new TaskStore();
         var rolled = _store.Load();
@@ -64,6 +68,15 @@ public partial class App : Application
         if (!e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase))
             ShowDeferred(history: false);
     }
+
+    // Fires for light/dark and accent changes (WM_SETTINGCHANGE "ImmersiveColorSet"), possibly off the UI thread.
+    void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
+        Dispatcher.InvokeAsync(() =>
+        {
+            Theme.Apply();
+            if (_win != null) Native.ApplyFrameTheme(_win);
+            _tray?.RefreshIcon();
+        });
 
     void Toggle()
     {
@@ -121,6 +134,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _win?.SaveNow();
         _tray?.Dispose();
         base.OnExit(e);

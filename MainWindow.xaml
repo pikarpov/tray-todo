@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:TrayTodo"
         Title="Tray Todo" Width="360" Height="480"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
-        Background="{StaticResource Bg}" Foreground="{StaticResource Fg}"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Fg}"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         PreviewKeyDown="Window_PreviewKeyDown">
@@ -20,7 +20,7 @@
       <StackPanel VerticalAlignment="Center">
         <TextBlock x:Name="TitleText" Text="Today" FontSize="20" FontWeight="SemiBold"
                    FontFamily="Segoe UI Variable Display, Segoe UI"/>
-        <TextBlock x:Name="SubText" FontSize="12" Foreground="{StaticResource FgMuted}" Margin="0,1,0,0"/>
+        <TextBlock x:Name="SubText" FontSize="12" Foreground="{DynamicResource FgMuted}" Margin="0,1,0,0"/>
       </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
         <Button x:Name="HistoryButton" Style="{StaticResource IconButton}" Content="&#xE81C;"
@@ -47,14 +47,14 @@
                   <CheckBox x:Name="check" Style="{StaticResource TaskCheck}" IsChecked="{Binding Done}"
                             HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"/>
                   <TextBlock x:Name="plus" Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                             FontSize="12" Foreground="{StaticResource FgMuted}" Visibility="Collapsed"
+                             FontSize="12" Foreground="{DynamicResource FgMuted}" Visibility="Collapsed"
                              HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,11,0,0"
                              IsHitTestVisible="False"/>
                   <TextBox x:Name="text" Grid.Column="1" Style="{StaticResource TaskText}"
                            Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
                            PreviewKeyDown="Task_PreviewKeyDown"/>
                   <TextBlock x:Name="placeholder" Grid.Column="1" Text="Add a task"
-                             Foreground="{StaticResource FgMuted}" Margin="2,7,0,0" VerticalAlignment="Top"
+                             Foreground="{DynamicResource FgMuted}" Margin="2,7,0,0" VerticalAlignment="Top"
                              IsHitTestVisible="False" Visibility="Collapsed"/>
                   <Button x:Name="del" Grid.Column="2" Style="{StaticResource IconButton}"
                           Width="24" Height="24" FontSize="10" Content="&#xE711;" ToolTip="Delete"
@@ -64,14 +64,14 @@
               <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Done}" Value="True">
                   <Setter TargetName="text" Property="TextDecorations" Value="Strikethrough"/>
-                  <Setter TargetName="text" Property="Foreground" Value="{StaticResource FgDone}"/>
+                  <Setter TargetName="text" Property="Foreground" Value="{DynamicResource FgDone}"/>
                 </DataTrigger>
                 <Trigger SourceName="row" Property="IsMouseOver" Value="True">
-                  <Setter TargetName="row" Property="Background" Value="{StaticResource RowHover}"/>
+                  <Setter TargetName="row" Property="Background" Value="{DynamicResource RowHover}"/>
                   <Setter TargetName="del" Property="Visibility" Value="Visible"/>
                 </Trigger>
                 <Trigger SourceName="row" Property="IsKeyboardFocusWithin" Value="True">
-                  <Setter TargetName="row" Property="Background" Value="{StaticResource RowHover}"/>
+                  <Setter TargetName="row" Property="Background" Value="{DynamicResource RowHover}"/>
                 </Trigger>
                 <!-- Last, so it wins over hover: empty "Add a task" line -->
                 <DataTrigger Binding="{Binding IsEmpty}" Value="True">
@@ -94,13 +94,13 @@
                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="8,0,6,8">
         <TextBlock x:Name="HistoryEmpty" Text="Nothing completed on earlier days yet."
-                   Foreground="{StaticResource FgMuted}" Margin="12,8" TextWrapping="Wrap"/>
+                   Foreground="{DynamicResource FgMuted}" Margin="12,8" TextWrapping="Wrap"/>
         <ItemsControl x:Name="HistoryList" Focusable="False">
           <ItemsControl.ItemTemplate>
             <DataTemplate DataType="{x:Type local:HistoryDay}">
               <StackPanel Margin="0,2,0,10">
                 <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="SemiBold"
-                           Foreground="{StaticResource FgMuted}" Margin="10,4,0,2"/>
+                           Foreground="{DynamicResource FgMuted}" Margin="10,4,0,2"/>
                 <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate DataType="{x:Type local:TaskItem}">
@@ -114,7 +114,7 @@
                                   ToolTip="Uncheck to move back to today" Click="HistoryCheck_Click"
                                   HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"/>
                         <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap"
-                                   TextDecorations="Strikethrough" Foreground="{StaticResource FgDone}"
+                                   TextDecorations="Strikethrough" Foreground="{DynamicResource FgDone}"
                                    Margin="2,7,8,7"/>
                       </Grid>
                     </DataTemplate>
@@ -128,8 +128,8 @@
     </ScrollViewer>
 
     <!-- Footer -->
-    <Border Grid.Row="2" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,8,18,10">
-      <TextBlock x:Name="FooterText" FontSize="12" Foreground="{StaticResource FgMuted}"/>
+    <Border Grid.Row="2" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="18,8,18,10">
+      <TextBlock x:Name="FooterText" FontSize="12" Foreground="{DynamicResource FgMuted}"/>
     </Border>
   </Grid>
 </Window>

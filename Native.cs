@@ -38,9 +38,20 @@ static class Native
         var ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex | WS_EX_TOOLWINDOW));
 
-        // These fail silently on Windows 10, which is fine.
-        int round = DWMWCP_ROUND, dark = 1, border = 0x003A3A3A; // COLORREF 0x00BBGGRR
+        // Fails silently on Windows 10, which is fine.
+        int round = DWMWCP_ROUND;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+        ApplyFrameTheme(window);
+    }
+
+    /// <summary>Frame (border, dark/light non-client) to match the current <see cref="Theme"/>.</summary>
+    public static void ApplyFrameTheme(Window window)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        var rgb = Theme.Get("Frame");
+        int dark = Theme.IsLight ? 0 : 1;
+        int border = (int)((rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF)); // COLORREF 0x00BBGGRR
         DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
         DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref border, sizeof(int));
     }

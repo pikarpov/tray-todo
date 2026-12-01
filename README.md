@@ -11,6 +11,7 @@ popup opens above the clock with today's tasks. Click anywhere else and it hides
 - **Saving:** changes save automatically.
 - **New lines:** `Enter` or a click below the list starts a new task. No extra blank line appears while you type.
 - **Startup:** the app starts with Windows (toggle in the right-click menu).
+- **Look:** follows Windows light/dark mode and your accent color, and updates live when either changes.
 
 ## Keys
 

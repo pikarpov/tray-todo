@@ -54,6 +54,10 @@ public partial class MainWindow : Window
 
     public void ShowPopup()
     {
+        // Cheap registry read; catches theme/accent changes even if the change notification was missed.
+        Theme.Apply();
+        Native.ApplyFrameTheme(this);
+
         if (!_dirty && _store.ChangedOnDisk()) _store.Load(); // picked up a hand edit of tasks.md
         _store.Rollover();
         EnsureTrailingEmpty();
