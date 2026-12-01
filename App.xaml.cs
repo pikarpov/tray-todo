@@ -1,10 +1,12 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Markup;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -33,6 +35,11 @@ public partial class App : Application
         }
 
         System.Windows.Forms.Application.EnableVisualStyles();
+
+        // WPF tags all text as en-US unless told otherwise, which also picks the spell-check
+        // dictionary. Use the Windows display language instead. Must run before any element exists.
+        FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),
+            new FrameworkPropertyMetadata(XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.IetfLanguageTag)));
 
         Theme.Apply();
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;

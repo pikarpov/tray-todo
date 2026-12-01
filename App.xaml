@@ -59,6 +59,8 @@
       <Setter Property="TextWrapping" Value="Wrap"/>
       <Setter Property="AcceptsReturn" Value="False"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <!-- Windows spell checker (same engine/dictionaries as the OS); right-click a word for suggestions -->
+      <Setter Property="SpellCheck.IsEnabled" Value="True"/>
     </Style>
 
     <!-- Flat icon button (Segoe Fluent Icons glyphs) -->

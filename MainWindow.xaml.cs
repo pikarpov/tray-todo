@@ -2,11 +2,13 @@ using System;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
@@ -398,7 +400,21 @@ public partial class MainWindow : Window
         }
     }
 
-    void Blank_MouseDown(object sender, MouseButtonEventArgs e)
+    static readonly XmlLanguage DefaultLanguage = XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.IetfLanguageTag);
+    static readonly XmlLanguage Russian = XmlLanguage.GetLanguage("ru");
+
+    /// <summary>
+    /// Spell check runs in one language per text box, so pick it per task: Cyrillic means Russian,
+    /// otherwise the Windows display language.
+    /// </summary>
+    void Task_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (sender is not TextBox tb) return;
+        var lang = tb.Text.Any(c => c is >= '\u0400' and <= '\u04FF') ? Russian : DefaultLanguage;
+        if (!Equals(tb.Language, lang)) tb.Language = lang;
+    }
+
+        void Blank_MouseDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
         EnsureTrailingEmpty(); // clicking below the list starts a new task
