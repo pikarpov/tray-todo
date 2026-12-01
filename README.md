@@ -31,10 +31,10 @@ Download an exe from the [latest release](https://github.com/pikarpov/tray-todo/
 
 | File | Size | Needs |
 |---|---|---|
-| `TrayTodo-standalone.exe` | ~75 MB | Nothing, just run it |
-| `TrayTodo.exe` | ~0.3 MB | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| `TrayTodo-standalone.zip` | ~60 MB | Nothing: unzip and run `TrayTodo.exe` |
+| `TrayTodo.exe` | ~0.4 MB | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
 
-Put it somewhere permanent, such as `%LOCALAPPDATA%\Programs\TrayTodo\`, and run it. On first run it sets itself up to
+Put the exe somewhere permanent, such as `%LOCALAPPDATA%\Programs\TrayTodo\`, and run it. On first run it sets itself up to
 start with Windows and adds a Start menu entry. The exe isn't code-signed, so Windows SmartScreen may warn the
 first time. To run it anyway, click **More info → Run anyway**.
 
@@ -50,7 +50,7 @@ dotnet publish src/TrayTodo -c Release -r win-x64 --self-contained false -p:Publ
 
 From WSL:
 - `scripts/build.sh` builds with the Windows SDK, installs to `%LOCALAPPDATA%\Programs\TrayTodo` and restarts the app.
-- `scripts/release.sh` builds both release exes into `release/`.
+- `scripts/release.sh` builds both release downloads into `release/`.
 
 ## Tip
 
