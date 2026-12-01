@@ -103,10 +103,11 @@
                 <Trigger SourceName="row" Property="IsKeyboardFocusWithin" Value="True">
                   <Setter TargetName="row" Property="Background" Value="{DynamicResource RowHover}"/>
                 </Trigger>
-                <!-- While dragged, the row itself becomes an empty slot showing where it will land;
-                     a floating snapshot follows the cursor (see DragLayer). -->
+                <!-- While dragged, the row itself becomes an empty gap where it will land (no fill, so
+                     it reads as space rather than an object); a floating copy follows the cursor
+                     (see GhostWindow). -->
                 <DataTrigger Binding="{Binding IsDragging}" Value="True">
-                  <Setter TargetName="row" Property="Background" Value="{DynamicResource RowHover}"/>
+                  <Setter TargetName="row" Property="Background" Value="Transparent"/>
                   <Setter TargetName="rowContent" Property="Opacity" Value="0"/>
                 </DataTrigger>
                 <!-- Last, so it wins over hover: empty "Add a task" line -->
@@ -206,8 +207,6 @@
               Click="MoreBelow_Click"/>
     </Grid>
 
-    <!-- Floating copy of the row being dragged -->
-    <Canvas x:Name="DragLayer" Grid.Row="1" IsHitTestVisible="False"/>
 
     <!-- Footer -->
     <Border Grid.Row="2" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="18,8,18,10">

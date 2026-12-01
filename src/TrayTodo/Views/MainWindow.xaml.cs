@@ -606,8 +606,9 @@ public partial class MainWindow : Window
     // release the snapshot glides into the slot.
 
     TaskItem? _dragItem;
-    FrameworkElement? _ghost;
+    GhostWindow? _ghost;
     double _ghostRowHeight;
+    int _ghostPadPx;
     const double GhostPad = 24; // room around the row for the baked-in shadow
     Panel? _dragPanel;
     double _grabOffsetY;
@@ -625,16 +626,30 @@ public partial class MainWindow : Window
         _dragPanel = VisualTreeHelper.GetParent(row) as Panel;
         _grabOffsetY = e.GetPosition(row).Y;
 
-        _ghost = MakeGhost(row, out _ghostRowHeight);
-        var origin = row.TranslatePoint(new Point(0, 0), DragLayer);
-        Canvas.SetLeft(_ghost, origin.X - GhostPad);
-        Canvas.SetTop(_ghost, origin.Y - GhostPad);
-        DragLayer.Children.Add(_ghost);
+        // The ghost is its own layered window, positioned in screen pixels.
+        var image = MakeGhostBitmap(row, out _ghostRowHeight);
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        _ghostPadPx = (int)Math.Round(GhostPad * scale);
+        var rowTop = row.PointToScreen(new Point(0, 0));
+        var listTop = TodayView.PointToScreen(new Point(0, 0)).Y;
+        var listBottom = TodayView.PointToScreen(new Point(0, TodayView.ActualHeight)).Y;
+        Native.GetCursorPos(out var cursor);
+        var grabPx = (int)Math.Round(cursor.Y - rowTop.Y) + _ghostPadPx;
+        _ghost = new GhostWindow(image,
+            x: (int)Math.Round(rowTop.X) - _ghostPadPx,
+            y: (int)Math.Round(rowTop.Y) - _ghostPadPx,
+            grabOffset: grabPx,
+            minY: (int)Math.Round(listTop) - _ghostPadPx,
+            maxY: (int)Math.Round(listBottom - _ghostRowHeight * scale) - _ghostPadPx);
 
         item.IsDragging = true; // after the snapshot: this hides the row's content, leaving the slot
         Mouse.OverrideCursor = HandCursors.Closed;
         // Capture on the list, not the grip: moving an item can regenerate its row.
         Mouse.Capture(TaskList, CaptureMode.SubTree);
+
+        _lastFrame = TimeSpan.Zero;
+        _dragStats.Start();
+        CompositionTarget.Rendering += DragFrame;
     }
 
     /// <summary>Builds the drag cursors the first time a handle is hovered, not at startup.</summary>
@@ -642,11 +657,10 @@ public partial class MainWindow : Window
         HandCursors.Ensure(VisualTreeHelper.GetDpi(this).DpiScaleX);
 
     /// <summary>
-    /// A lifted snapshot of the row (without its delete button) with its shadow baked into one
-    /// bitmap, so dragging moves a plain image instead of re-blurring a shadow on every frame
-    /// (rendering is software-only). The image includes <see cref="GhostPad"/> on every side.
+    /// A lifted snapshot of the row (without its delete button) with its shadow baked in, in device
+    /// pixels, premultiplied BGRA. Includes <see cref="GhostPad"/> on every side for the shadow.
     /// </summary>
-    internal FrameworkElement MakeGhost(FrameworkElement row, out double rowHeight)
+    internal BitmapSource MakeGhostBitmap(FrameworkElement row, out double rowHeight)
     {
         var del = (row as ContentPresenter)?.ContentTemplate?.FindName("del", (ContentPresenter)row) as UIElement;
         del?.SetCurrentValue(VisibilityProperty, Visibility.Hidden);
@@ -685,25 +699,42 @@ public partial class MainWindow : Window
         baked.Freeze();
 
         rowHeight = h;
-        return new Image { Source = baked, Width = fw, Height = fh, IsHitTestVisible = false };
+        return baked;
     }
+
+    // The ghost window moves itself (see GhostWindow). Here, once per WPF frame: auto-scroll and
+    // reordering, from the live cursor position.
+
+    TimeSpan _lastFrame;
+    readonly DragStats _dragStats = new();
 
     void TaskList_MouseMove(object sender, MouseEventArgs e)
     {
-        if (_dragItem == null || _ghost == null || _dragPanel == null) return;
+        if (_dragItem != null) _dragStats.MouseMoves++;
+    }
 
-        // Ghost follows the pointer, kept inside the list area.
-        var top = e.GetPosition(DragLayer).Y - _grabOffsetY;
-        Canvas.SetTop(_ghost, Math.Clamp(top, 0, Math.Max(0, DragLayer.ActualHeight - _ghostRowHeight)) - GhostPad);
+    void DragFrame(object? sender, EventArgs e)
+    {
+        if (_dragItem == null || _dragPanel == null) return;
+        var time = ((RenderingEventArgs)e).RenderingTime;
+        if (time == _lastFrame) return; // Rendering can fire more than once per frame
+        var dt = _lastFrame == TimeSpan.Zero ? 0 : (time - _lastFrame).TotalSeconds;
+        _lastFrame = time;
+        _dragStats.Frame(dt);
 
-        // Auto-scroll near the top/bottom edge of the list viewport.
-        var yView = e.GetPosition(TodayView).Y;
-        if (yView < 24) TodayView.ScrollToVerticalOffset(TodayView.VerticalOffset - 8);
-        else if (yView > TodayView.ViewportHeight - 24) TodayView.ScrollToVerticalOffset(TodayView.VerticalOffset + 8);
+        // Live cursor position from Windows, not WPF's last processed mouse event.
+        Native.GetCursorPos(out var cursor);
+        var screen = new Point(cursor.X, cursor.Y);
+
+        // Auto-scroll near the top/bottom edge of the list viewport, at a steady speed.
+        var yView = TodayView.PointFromScreen(screen).Y;
+        var step = 600 * Math.Min(dt, 0.05); // px per second, frame-rate independent
+        if (yView < 24) TodayView.ScrollToVerticalOffset(TodayView.VerticalOffset - step);
+        else if (yView > TodayView.ViewportHeight - 24) TodayView.ScrollToVerticalOffset(TodayView.VerticalOffset + step);
 
         // Reorder by the ghost's center against neighbors' layout midpoints (layout slots ignore the
         // slide animations, so rows in motion don't cause flicker).
-        var center = e.GetPosition(_dragPanel).Y - _grabOffsetY + _ghostRowHeight / 2;
+        var center = _dragPanel.PointFromScreen(screen).Y - _grabOffsetY + _ghostRowHeight / 2;
         var idx = Items.IndexOf(_dragItem);
         var last = Items.Count > 0 && Items[^1].IsEmpty ? Items.Count - 2 : Items.Count - 1; // stay above "Add a task"
 
@@ -763,11 +794,13 @@ public partial class MainWindow : Window
         _ghost = null;
         _dragPanel = null;
         Mouse.OverrideCursor = null;
+        CompositionTarget.Rendering -= DragFrame;
+        _dragStats.Finish(RenderOptions.ProcessRenderMode.ToString());
 
         void Finish()
         {
-            if (ghost != null) DragLayer.Children.Remove(ghost);
-            item.IsDragging = false;
+            item.IsDragging = false; // reveal the real row first,
+            ghost?.Dispose();        // then remove the ghost sitting on top of it
         }
 
         if (ghost == null || !IsVisible ||
@@ -777,10 +810,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        var target = row.TranslatePoint(new Point(0, 0), DragLayer).Y - GhostPad;
-        var glide = new DoubleAnimation(target, TimeSpan.FromMilliseconds(120)) { EasingFunction = Ease };
-        glide.Completed += (_, _) => Finish();
-        ghost.BeginAnimation(Canvas.TopProperty, glide);
+        // Glide into the slot, then swap the ghost for the real row.
+        var target = (int)Math.Round(row.PointToScreen(new Point(0, 0)).Y) - _ghostPadPx;
+        ghost.GlideTo(target, Finish);
     }
 
     void Blank_MouseDown(object sender, MouseButtonEventArgs e)
