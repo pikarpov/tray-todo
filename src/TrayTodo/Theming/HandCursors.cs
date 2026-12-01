@@ -10,30 +10,34 @@ namespace TrayTodo;
 /// <summary>
 /// Open-palm ("grab") and closed-fist ("grabbing") cursors for drag-to-reorder. Windows has no
 /// built-in ones, so they are drawn here as vector shapes and packed into in-memory .cur files at
-/// the display's scale. The open hand is published as the "GrabCursor" app resource.
+/// the display's scale, on first use. The open hand is published as the "GrabCursor" app resource.
 /// </summary>
 static class HandCursors
 {
-    public static Cursor? Open { get; private set; }
-    public static Cursor? Closed { get; private set; }
+    static Cursor? _open, _closed;
     static double _scale;
 
-    public static void Update(double scale)
+    /// <summary>
+    /// Builds the cursors for this DPI scale on first use (hovering a drag handle), not at startup,
+    /// and publishes the open hand as the "GrabCursor" resource. Cheap when already current.
+    /// </summary>
+    public static void Ensure(double scale)
     {
-        if (Math.Abs(scale - _scale) < 0.01) return;
+        if (_open != null && Math.Abs(scale - _scale) < 0.01) return;
         _scale = scale;
         try
         {
-            Open = Make(scale, closed: false);
-            Closed = Make(scale, closed: true);
-            Application.Current.Resources["GrabCursor"] = Open;
+            _open = Make(scale, closed: false);
+            _closed = Make(scale, closed: true);
         }
         catch
         {
-            Open = Closed = Cursors.Hand; // never fail over a cursor
-            Application.Current.Resources["GrabCursor"] = Cursors.Hand;
+            _open = _closed = Cursors.Hand; // never fail over a cursor
         }
+        Application.Current.Resources["GrabCursor"] = _open;
     }
+
+    public static Cursor Closed => _closed ?? Cursors.Hand;
 
     // ---- shapes, in a 32x32 design box ----
 

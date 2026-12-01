@@ -68,8 +68,13 @@ sealed class TrayIcon : IDisposable
         return item;
     }
 
+    int _openCount = -1;
+
+    /// <summary>Tooltip text. Each update is a blocking call into Explorer, so only send real changes.</summary>
     public void SetOpenCount(int open)
     {
+        if (open == _openCount) return;
+        _openCount = open;
         _tip = open switch { 0 => "Tray Todo", 1 => "Tray Todo · 1 to do", _ => $"Tray Todo · {open} to do" };
         Notify(NIM_MODIFY, NIF_TIP | NIF_SHOWTIP);
     }

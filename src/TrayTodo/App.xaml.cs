@@ -37,6 +37,12 @@ public partial class App : Application
         FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),
             new FrameworkPropertyMetadata(XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.IetfLanguageTag)));
 
+        if (e.Args.Length == 2 && e.Args[0] == "--bench")
+        {
+            Bench.Run(e.Args[1]); // shuts down when done
+            return;
+        }
+
         if (e.Args.Length == 2 && e.Args[0] == "--mem-report")
         {
             MemReport.Run(e.Args[1]); // shuts down when done
@@ -87,7 +93,7 @@ public partial class App : Application
         if (rolled) _win.MarkDirty();
 
         FirstRunSetup();
-        EnsureStartMenuShortcut();
+        Dispatcher.InvokeAsync(EnsureStartMenuShortcut, DispatcherPriority.ApplicationIdle);
 
         var listener = new Thread(() =>
         {
@@ -115,9 +121,10 @@ public partial class App : Application
     void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
         Dispatcher.InvokeAsync(() =>
         {
-            Theme.Apply();
+            var wasLight = Theme.IsLight;
+            if (!Theme.Apply()) return; // most preference changes are unrelated to colors
             if (_win != null) Native.ApplyFrameTheme(_win);
-            _tray?.RefreshIcon();
+            if (Theme.IsLight != wasLight) _tray?.RefreshIcon();
         });
 
     void Toggle()
@@ -155,8 +162,9 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Start menu entry so the app shows up in Windows search. Rewritten each launch so it
-    /// always points at the current exe. Launching it while running just opens the popup.
+    /// Start menu entry so the app shows up in Windows search; launching it while running just opens
+    /// the popup. Written only when missing or pointing at another exe (the path it was written for
+    /// is remembered next to the tasks file), so a normal start does no work here.
     /// </summary>
     static void EnsureStartMenuShortcut()
     {
@@ -165,15 +173,14 @@ public partial class App : Application
             var exe = Environment.ProcessPath;
             if (exe == null) return;
             var lnkPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Tray Todo.lnk");
-            var shellType = Type.GetTypeFromProgID("WScript.Shell");
-            if (shellType == null) return;
-            dynamic shell = Activator.CreateInstance(shellType)!;
-            dynamic lnk = shell.CreateShortcut(lnkPath);
-            lnk.TargetPath = exe;
-            lnk.WorkingDirectory = Path.GetDirectoryName(exe);
-            lnk.Description = "Minimal to-do list in the system tray";
-            lnk.IconLocation = exe + ",0";
-            lnk.Save();
+            var stamp = Path.Combine(TaskStore.DataDir, ".shortcut");
+            if (File.Exists(lnkPath) && File.Exists(stamp) &&
+                string.Equals(File.ReadAllText(stamp), exe, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            ShellLink.Save(lnkPath, exe, "Minimal to-do list in the system tray");
+            Directory.CreateDirectory(TaskStore.DataDir);
+            File.WriteAllText(stamp, exe);
         }
         catch { /* cosmetic; never block startup */ }
     }
@@ -181,7 +188,8 @@ public partial class App : Application
     static void OpenDataFolder()
     {
         Directory.CreateDirectory(TaskStore.DataDir);
-        var args = File.Exists(TaskStore.FilePath) ? $"/select,\"{TaskStore.FilePath}\"" : $"\"{TaskStore.DataDir}\"";
+        var file = TaskStore.DefaultFilePath;
+        var args = File.Exists(file) ? $"/select,\"{file}\"" : $"\"{TaskStore.DataDir}\"";
         Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
     }
 

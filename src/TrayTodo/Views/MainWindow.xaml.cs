@@ -17,6 +17,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using System.Windows;
 using System;
+using Microsoft.Win32;
 
 namespace TrayTodo;
 
@@ -25,6 +26,7 @@ public partial class MainWindow : Window
     readonly TaskStore _store;
     readonly DispatcherTimer _saveTimer;
     readonly DispatcherTimer _dayTimer;
+    readonly DispatcherTimer _trimTimer;
     bool _dirty, _hiding, _historyMode;
     (Native.RECT Work, Native.RECT Bounds)? _monitor;
 
@@ -41,9 +43,22 @@ public partial class MainWindow : Window
 
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveNow(); };
-        _dayTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        // Wakes once, just after local midnight, instead of polling.
+        _dayTimer = new DispatcherTimer();
         _dayTimer.Tick += (_, _) => DayTick();
-        _dayTimer.Start();
+        ArmDayTimer();
+        // Clock changes and waking from sleep can skip past midnight: check, then re-arm.
+        SystemEvents.TimeChanged += OnClockMoved;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
+        // Memory goes back to Windows a while after the popup closes, not on every close, so a
+        // quick reopen stays fast.
+        _trimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
+        _trimTimer.Tick += (_, _) =>
+        {
+            _trimTimer.Stop();
+            if (!IsVisible) MemoryTrim.Run();
+        };
 
         TaskList.ItemsSource = Items;
         foreach (var i in Items) i.PropertyChanged += Item_Changed;
@@ -52,26 +67,18 @@ public partial class MainWindow : Window
         _dirty = false;
         _saveTimer.Stop();
 
-        SourceInitialized += (_, _) =>
-        {
-            Native.StylePopup(this);
-            HandCursors.Update(VisualTreeHelper.GetDpi(this).DpiScaleX);
-        };
+        SourceInitialized += (_, _) => Native.StylePopup(this);
         Deactivated += (_, _) => HidePopup();
-        DpiChanged += (_, e) =>
-        {
-            HandCursors.Update(e.NewDpi.DpiScaleX);
-            Dispatcher.InvokeAsync(Reposition);
-        };
+        DpiChanged += (_, _) => Dispatcher.InvokeAsync(Reposition);
     }
 
     // ---------- show / hide ----------
 
     public void ShowPopup()
     {
+        _trimTimer.Stop();
         // Cheap registry read; catches theme/accent changes even if the change notification was missed.
-        Theme.Apply();
-        Native.ApplyFrameTheme(this);
+        if (Theme.Apply()) Native.ApplyFrameTheme(this);
 
         if (!_dirty && _store.ChangedOnDisk()) _store.Load(); // picked up a hand edit of tasks.md
         _store.Rollover();
@@ -96,8 +103,9 @@ public partial class MainWindow : Window
             SaveNow();
             LastHiddenUtc = DateTime.UtcNow;
             Hide();
-            // Hand memory back to Windows once the hide has settled; it sits in the tray until next time.
-            Dispatcher.InvokeAsync(MemoryTrim.Run, DispatcherPriority.ApplicationIdle);
+            ReleaseHistory();
+            _trimTimer.Stop();
+            _trimTimer.Start();
         }
         finally { _hiding = false; }
     }
@@ -106,6 +114,15 @@ public partial class MainWindow : Window
     {
         if (!AllowClose) { e.Cancel = true; HidePopup(); }
         base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        SystemEvents.TimeChanged -= OnClockMoved;
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        _dayTimer.Stop();
+        _trimTimer.Stop();
+        base.OnClosed(e);
     }
 
     /// <summary>Anchor to the corner next to the notification area, like the built-in flyouts.</summary>
@@ -135,6 +152,7 @@ public partial class MainWindow : Window
         HistoryView.Visibility = Visibility.Collapsed;
         HistoryButton.Visibility = Visibility.Visible;
         BackButton.Visibility = Visibility.Collapsed;
+        ReleaseHistory();
         TitleText.Text = "Today";
         SubText.Text = DateTime.Now.ToString("dddd, MMMM d");
         RefreshFooter();
@@ -151,19 +169,37 @@ public partial class MainWindow : Window
         SubText.Text = "Completed tasks by day";
         FooterText.Text = "Uncheck a task to move it back to today";
         RefreshHistory();
-        HistoryView.ScrollToTop();
-        HistoryView.Focus();
+        if (HistoryScroll is { } scroll)
+        {
+            scroll.ScrollToTop();
+            scroll.Focus();
+        }
+    }
+
+    internal ScrollViewer? HistoryScroll
+    {
+        get
+        {
+            HistoryList.ApplyTemplate();
+            return HistoryList.Template.FindName("HistoryScroll", HistoryList) as ScrollViewer;
+        }
     }
 
     void RefreshHistory()
     {
         var today = _store.Today;
-        var days = _store.History()
-            .Select(d => new HistoryDay(d.Day, DayLabel(d.Day, today), d.Items))
-            .ToList();
-        HistoryList.ItemsSource = days;
-        HistoryEmpty.Visibility = days.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var rows = new List<HistoryRow>();
+        foreach (var (day, items) in _store.History())
+        {
+            rows.Add(new HistoryHeader(DayLabel(day, today), First: rows.Count == 0));
+            foreach (var item in items) rows.Add(new HistoryEntry(day, item));
+        }
+        HistoryList.ItemsSource = rows;
+        HistoryEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    /// <summary>Drops the History rows so their UI can be collected while it isn't shown.</summary>
+    void ReleaseHistory() => HistoryList.ItemsSource = null;
 
     static string DayLabel(DateOnly day, DateOnly today)
     {
@@ -224,12 +260,29 @@ public partial class MainWindow : Window
 
     void DayTick()
     {
+        ArmDayTimer();
         if (IsVisible) return; // don't reshuffle the list under the cursor; ShowPopup rolls over too
         if (_store.Rollover())
         {
             EnsureTrailingEmpty();
             SaveNow();
         }
+    }
+
+    void ArmDayTimer()
+    {
+        _dayTimer.Stop();
+        var now = DateTime.Now;
+        _dayTimer.Interval = now.Date.AddDays(1) - now + TimeSpan.FromSeconds(2);
+        _dayTimer.Start();
+    }
+
+    // SystemEvents fire on their own thread.
+    void OnClockMoved(object? sender, EventArgs e) => Dispatcher.InvokeAsync(DayTick);
+
+    void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume) Dispatcher.InvokeAsync(DayTick);
     }
 
     /// <summary>
@@ -499,7 +552,9 @@ public partial class MainWindow : Window
     // release the snapshot glides into the slot.
 
     TaskItem? _dragItem;
-    Border? _ghost;
+    FrameworkElement? _ghost;
+    double _ghostRowHeight;
+    const double GhostPad = 24; // room around the row for the baked-in shadow
     Panel? _dragPanel;
     double _grabOffsetY;
 
@@ -516,20 +571,28 @@ public partial class MainWindow : Window
         _dragPanel = VisualTreeHelper.GetParent(row) as Panel;
         _grabOffsetY = e.GetPosition(row).Y;
 
-        _ghost = MakeGhost(row);
+        _ghost = MakeGhost(row, out _ghostRowHeight);
         var origin = row.TranslatePoint(new Point(0, 0), DragLayer);
-        Canvas.SetLeft(_ghost, origin.X);
-        Canvas.SetTop(_ghost, origin.Y);
+        Canvas.SetLeft(_ghost, origin.X - GhostPad);
+        Canvas.SetTop(_ghost, origin.Y - GhostPad);
         DragLayer.Children.Add(_ghost);
 
         item.IsDragging = true; // after the snapshot: this hides the row's content, leaving the slot
-        Mouse.OverrideCursor = HandCursors.Closed ?? Cursors.Hand;
+        Mouse.OverrideCursor = HandCursors.Closed;
         // Capture on the list, not the grip: moving an item can regenerate its row.
         Mouse.Capture(TaskList, CaptureMode.SubTree);
     }
 
-    /// <summary>A lifted, shadowed snapshot of the row (without its delete button).</summary>
-    Border MakeGhost(FrameworkElement row)
+    /// <summary>Builds the drag cursors the first time a handle is hovered, not at startup.</summary>
+    void Grip_MouseEnter(object sender, MouseEventArgs e) =>
+        HandCursors.Ensure(VisualTreeHelper.GetDpi(this).DpiScaleX);
+
+    /// <summary>
+    /// A lifted snapshot of the row (without its delete button) with its shadow baked into one
+    /// bitmap, so dragging moves a plain image instead of re-blurring a shadow on every frame
+    /// (rendering is software-only). The image includes <see cref="GhostPad"/> on every side.
+    /// </summary>
+    internal FrameworkElement MakeGhost(FrameworkElement row, out double rowHeight)
     {
         var del = (row as ContentPresenter)?.ContentTemplate?.FindName("del", (ContentPresenter)row) as UIElement;
         del?.SetCurrentValue(VisibilityProperty, Visibility.Hidden);
@@ -547,14 +610,28 @@ public partial class MainWindow : Window
         bmp.Render(dv);
         del?.InvalidateProperty(VisibilityProperty); // let the hover trigger own it again
 
-        return new Border
+        // Compose card + shadow once, offscreen.
+        var card = new Border
         {
             Width = w,
             Height = h,
+            Margin = new Thickness(GhostPad),
             CornerRadius = new CornerRadius(6),
             Background = new ImageBrush(bmp),
             Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Direction = 270, Opacity = 0.3 },
         };
+        var host = new Grid { Children = { card } };
+        double fw = w + 2 * GhostPad, fh = h + 2 * GhostPad;
+        host.Measure(new Size(fw, fh));
+        host.Arrange(new Rect(0, 0, fw, fh));
+        var baked = new RenderTargetBitmap(
+            (int)Math.Ceiling(fw * dpi.DpiScaleX), (int)Math.Ceiling(fh * dpi.DpiScaleY),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        baked.Render(host);
+        baked.Freeze();
+
+        rowHeight = h;
+        return new Image { Source = baked, Width = fw, Height = fh, IsHitTestVisible = false };
     }
 
     void TaskList_MouseMove(object sender, MouseEventArgs e)
@@ -563,7 +640,7 @@ public partial class MainWindow : Window
 
         // Ghost follows the pointer, kept inside the list area.
         var top = e.GetPosition(DragLayer).Y - _grabOffsetY;
-        Canvas.SetTop(_ghost, Math.Clamp(top, 0, Math.Max(0, DragLayer.ActualHeight - _ghost.Height)));
+        Canvas.SetTop(_ghost, Math.Clamp(top, 0, Math.Max(0, DragLayer.ActualHeight - _ghostRowHeight)) - GhostPad);
 
         // Auto-scroll near the top/bottom edge of the list viewport.
         var yView = e.GetPosition(TodayView).Y;
@@ -572,7 +649,7 @@ public partial class MainWindow : Window
 
         // Reorder by the ghost's center against neighbors' layout midpoints (layout slots ignore the
         // slide animations, so rows in motion don't cause flicker).
-        var center = e.GetPosition(_dragPanel).Y - _grabOffsetY + _ghost.Height / 2;
+        var center = e.GetPosition(_dragPanel).Y - _grabOffsetY + _ghostRowHeight / 2;
         var idx = Items.IndexOf(_dragItem);
         var last = Items.Count > 0 && Items[^1].IsEmpty ? Items.Count - 2 : Items.Count - 1; // stay above "Add a task"
 
@@ -646,7 +723,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var target = row.TranslatePoint(new Point(0, 0), DragLayer).Y;
+        var target = row.TranslatePoint(new Point(0, 0), DragLayer).Y - GhostPad;
         var glide = new DoubleAnimation(target, TimeSpan.FromMilliseconds(120)) { EasingFunction = Ease };
         glide.Completed += (_, _) => Finish();
         ghost.BeginAnimation(Canvas.TopProperty, glide);
@@ -681,10 +758,12 @@ public partial class MainWindow : Window
     /// <summary>Unchecking a finished task in history brings it back to today as open.</summary>
     void HistoryCheck_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not CheckBox { DataContext: TaskItem item, Tag: DateOnly day }) return;
-        _store.RemoveFromHistory(day, item);
-        item.Done = false;
-        Items.Insert(EndInsertIndex(), item);
+        if (sender is not CheckBox { DataContext: HistoryEntry entry }) return;
+        _store.RemoveFromHistory(entry.Day, entry.Item);
+        entry.Item.Done = false;
+        Items.Insert(EndInsertIndex(), entry.Item);
+        var offset = HistoryScroll?.VerticalOffset ?? 0;
         RefreshHistory();
+        HistoryScroll?.ScrollToVerticalOffset(offset); // keep the place in a long history
     }
 }

@@ -43,17 +43,30 @@ static class Theme
 
     public static uint Get(string key) => (IsLight ? Light : Dark)[key];
 
+    static bool _applied;
+
+    /// <summary>
+    /// Reads the Windows mode and accent and swaps the app's brushes, but only if they changed:
+    /// every brush swap makes WPF re-resolve DynamicResource references across the whole UI.
+    /// Returns true when the colors changed.
+    /// </summary>
     /// <param name="forceLight">Override the Windows mode (screenshots).</param>
     /// <param name="accent">Override the accent fill, 0xRRGGBB (screenshots).</param>
-    public static void Apply(bool? forceLight = null, uint? accent = null)
+    public static bool Apply(bool? forceLight = null, uint? accent = null)
     {
-        IsLight = forceLight ?? ReadDword(PersonalizeKey, "SystemUsesLightTheme") == 1;
-        AccentFill = accent ?? ReadAccent(IsLight);
+        var light = forceLight ?? ReadDword(PersonalizeKey, "SystemUsesLightTheme") == 1;
+        var fill = accent ?? ReadAccent(light);
+        if (_applied && light == IsLight && fill == AccentFill) return false;
+
+        IsLight = light;
+        AccentFill = fill;
+        _applied = true;
 
         var res = Application.Current.Resources;
         foreach (var (key, rgb) in IsLight ? Light : Dark) res[key] = Brush(rgb);
         res["Accent"] = Brush(AccentFill);
         res["OnAccent"] = Brush(OnAccent);
+        return true;
     }
 
     /// <summary>

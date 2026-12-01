@@ -1,4 +1,6 @@
+using System;
 using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -21,6 +23,7 @@ static class Screenshot
         Directory.CreateDirectory(dir);
         RenderOne(Path.Combine(dir, "popup-dark.png"), light: false, accent: 0x60CDFF);
         RenderOne(Path.Combine(dir, "popup-light.png"), light: true, accent: 0x005FB8);
+        RenderOne(Path.Combine(dir, "history-dark.png"), light: false, accent: 0x60CDFF, history: true);
         foreach (var closed in new[] { false, true })
         {
             var png = new PngBitmapEncoder();
@@ -30,19 +33,41 @@ static class Screenshot
         }
     }
 
-    static void RenderOne(string path, bool light, uint accent)
+    static void RenderOne(string path, bool light, uint accent, bool history = false)
     {
         Theme.Apply(light, accent);
 
-        var store = new TaskStore { ReadOnly = true };
-        store.TodayItems.Add(new TaskItem { Text = "Item 1", Done = true });
-        store.TodayItems.Add(new TaskItem { Text = "Item 2" });
-        store.TodayItems.Add(new TaskItem { Text = "Item 3", Done = true });
-        store.TodayItems.Add(new TaskItem { Text = "Item 4" });
-        store.TodayItems.Add(new TaskItem { Text = "Item 5" });
+        TaskStore store;
+        string? tmp = null;
+        if (history)
+        {
+            // History needs past days, which only come from a file: use a throwaway one.
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            tmp = Path.Combine(Path.GetTempPath(), $"traytodo-shot-{Environment.ProcessId}.md");
+            var md = new StringBuilder();
+            for (var d = 1; d <= 3; d++)
+            {
+                md.Append($"# {today.AddDays(-d):yyyy-MM-dd}\n");
+                for (var i = 1; i <= 3; i++) md.Append($"- [x] Item {d * 10 + i}\n");
+                md.Append('\n');
+            }
+            File.WriteAllText(tmp, md.ToString());
+            store = new TaskStore(tmp) { ReadOnly = true };
+            store.Load();
+        }
+        else
+        {
+            store = new TaskStore { ReadOnly = true };
+            store.TodayItems.Add(new TaskItem { Text = "Item 1", Done = true });
+            store.TodayItems.Add(new TaskItem { Text = "Item 2" });
+            store.TodayItems.Add(new TaskItem { Text = "Item 3", Done = true });
+            store.TodayItems.Add(new TaskItem { Text = "Item 4" });
+            store.TodayItems.Add(new TaskItem { Text = "Item 5" });
+        }
 
         var win = new MainWindow(store);
-        win.ShowToday();
+        if (tmp != null) File.Delete(tmp);
+        if (history) win.ShowHistory(); else win.ShowToday();
         var content = (UIElement)win.Content;
         win.Content = null;
 

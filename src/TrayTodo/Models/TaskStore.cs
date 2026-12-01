@@ -23,7 +23,22 @@ public sealed class TaskStore
     public static string DataDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TrayTodo");
 
-    public static string FilePath => Path.Combine(DataDir, "tasks.md");
+    public static string DefaultFilePath => Path.Combine(DataDir, "tasks.md");
+
+    /// <summary>The Markdown file this store reads and writes.</summary>
+    public string FilePath { get; }
+
+    readonly Func<DateOnly> _clock;
+    bool _swept; // past days hold no unchecked tasks (true after the first rollover following a load)
+
+    /// <param name="filePath">Tasks file; defaults to %APPDATA%\TrayTodo\tasks.md.</param>
+    /// <param name="clock">Today's date; defaults to the local clock (tests pass their own).</param>
+    public TaskStore(string? filePath = null, Func<DateOnly>? clock = null)
+    {
+        FilePath = filePath ?? DefaultFilePath;
+        _clock = clock ?? (() => DateOnly.FromDateTime(DateTime.Now));
+        Today = _clock();
+    }
 
     const string DateFormat = "yyyy-MM-dd";
 
@@ -33,17 +48,17 @@ public sealed class TaskStore
     /// <summary>When true, <see cref="Save"/> does nothing (screenshot rendering with sample data).</summary>
     public bool ReadOnly { get; init; }
 
-    public DateOnly Today { get; private set; } = CurrentDay();
+    public DateOnly Today { get; private set; }
     public ObservableCollection<TaskItem> TodayItems { get; } = new();
 
-    static DateOnly CurrentDay() => DateOnly.FromDateTime(DateTime.Now);
 
     /// <summary>Loads the file, then rolls over. Returns true if rollover changed anything.</summary>
     public bool Load()
     {
         _past.Clear();
         TodayItems.Clear();
-        Today = CurrentDay();
+        Today = _clock();
+        _swept = false;
 
         var days = new SortedDictionary<DateOnly, List<TaskItem>>();
         if (File.Exists(FilePath))
@@ -86,7 +101,9 @@ public sealed class TaskStore
     /// </summary>
     public bool Rollover()
     {
-        var now = CurrentDay();
+        var now = _clock();
+        // Same day and history already swept: nothing can have moved, so do no work at all.
+        if (now <= Today && _swept) return false;
         var changed = false;
 
         if (now > Today)
@@ -108,6 +125,7 @@ public sealed class TaskStore
         }
 
         for (var k = 0; k < carry.Count; k++) TodayItems.Insert(k, carry[k]);
+        _swept = true;
         return changed || carry.Count > 0;
     }
 
@@ -128,7 +146,7 @@ public sealed class TaskStore
     public void Save()
     {
         if (ReadOnly) return;
-        Directory.CreateDirectory(DataDir);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(FilePath))!);
         var sb = new StringBuilder();
 
         void WriteDay(DateOnly day, IEnumerable<TaskItem> items)
