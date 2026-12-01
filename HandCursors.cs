@@ -37,31 +37,34 @@ static class HandCursors
 
     // ---- shapes, in a 32x32 design box ----
 
+    // Compact and slim, roughly the visual weight of the standard arrow cursor: the hand spans
+    // about 13x17 units of the 32x32 box, fingers 2.4 wide, 1-unit outline.
     static Geometry Hand(bool closed, out Geometry creases)
     {
-        const double finger = 3.7;
+        const double finger = 2.4;
         var round = new Pen(Brushes.Black, finger) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
 
-        // Finger x positions and fingertip heights: spread and tall when open, curled when closed.
-        double[] xs = { 12.2, 16.0, 19.8, 23.4 };
-        double[] tips = closed ? new[] { 12.5, 11.5, 12.0, 13.5 } : new[] { 6.0, 4.0, 5.0, 8.5 };
+        // Finger x positions and fingertip heights: tall when open, curled when closed.
+        double[] xs = { 13.0, 15.7, 18.4, 21.0 };
+        double[] tips = closed ? new[] { 14.0, 13.3, 13.8, 15.0 } : new[] { 9.5, 8.0, 8.8, 11.0 };
+        const double base_ = 17.5;
 
-        Geometry shape = new RectangleGeometry(new Rect(10.2, 13.5, 15.2, 14.5), 5, 5); // palm
+        Geometry shape = new RectangleGeometry(new Rect(11.8, 14.5, 10.4, 10.0), 3.6, 3.6); // palm
         for (var i = 0; i < xs.Length; i++)
-            shape = Union(shape, Widen(new Point(xs[i], tips[i]), new Point(xs[i], 18), round));
+            shape = Union(shape, Widen(new Point(xs[i], tips[i]), new Point(xs[i], base_), round));
 
-        // Thumb: sticks out to the side when open, tucked when closed.
+        // Thumb: angled out when open, tucked when closed.
         shape = Union(shape, closed
-            ? Widen(new Point(11, 21.5), new Point(8.2, 17.5), round)
-            : Widen(new Point(11.5, 22), new Point(5.5, 15.5), round));
+            ? Widen(new Point(12.4, 20.5), new Point(10.6, 18.0), round)
+            : Widen(new Point(12.6, 21.0), new Point(9.0, 17.2), round));
 
-        // Thin lines between fingers so they read as separate.
+        // Hairlines between fingers so they read as separate.
         var group = new GeometryGroup();
         for (var i = 0; i < xs.Length - 1; i++)
         {
             var mid = (xs[i] + xs[i + 1]) / 2;
-            var top = Math.Max(tips[i], tips[i + 1]) + (closed ? 1.2 : 2.5);
-            group.Children.Add(new LineGeometry(new Point(mid, top), new Point(mid, closed ? 15.5 : 16.5)));
+            var top = Math.Max(tips[i], tips[i + 1]) + (closed ? 0.6 : 1.4);
+            group.Children.Add(new LineGeometry(new Point(mid, top), new Point(mid, closed ? 15.6 : 16.4)));
         }
         creases = group;
         return shape;
@@ -81,7 +84,7 @@ static class HandCursors
         var pixels = new byte[stride * size];
         bgra.CopyPixels(pixels, stride, 0);
 
-        var hotspot = (int)Math.Round(16 * scale);
+        var hotspot = (int)Math.Round(16.5 * scale); // palm center
         return new Cursor(new MemoryStream(PackCur(pixels, size, hotspot, hotspot)), scaleWithDpi: false);
     }
 
@@ -95,8 +98,8 @@ static class HandCursors
         using (var dc = dv.RenderOpen())
         {
             dc.PushTransform(new ScaleTransform(scale, scale));
-            dc.DrawGeometry(Brushes.White, new Pen(Brushes.Black, 1.4) { LineJoin = PenLineJoin.Round }, hand);
-            dc.DrawGeometry(null, new Pen(Brushes.Black, 1.0) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, creases);
+            dc.DrawGeometry(Brushes.White, new Pen(Brushes.Black, 1.0) { LineJoin = PenLineJoin.Round }, hand);
+            dc.DrawGeometry(null, new Pen(Brushes.Black, 0.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, creases);
             dc.Pop();
         }
 
