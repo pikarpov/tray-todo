@@ -1,55 +1,39 @@
 # Tray Todo
 
-A minimal to-do list that lives in the Windows notification area. Click the tray icon and a small dark
-popup opens above the clock with today's tasks. Click anywhere else and it hides again.
+A tiny to-do list that lives in the Windows system tray. Click the icon and a small popup opens above the clock,
+like the Wi-Fi and volume flyouts. Type your tasks and tick them off. Click away and it's gone.
 
-## Behavior
+## Features
 
-- **Today:** each line has a checkbox and editable text. Checked tasks are crossed off but stay in today's list.
-- **New day:** unchecked tasks move to the new day. Checked tasks stay attached to the day you finished them.
-- **History** (clock icon): finished tasks grouped by date, newest first. Unchecking a task there brings it back to today.
-- **Saving:** changes save automatically.
-- **New lines:** there is always one "Add a task" line at the bottom, even while you type the task above it. `Enter` moves to it.
-- **Startup:** the app starts with Windows (toggle in the right-click menu). It also adds a "Tray Todo" Start menu entry, so you can launch it from Windows search; launching it while it runs opens the popup.
-- **Look:** follows Windows light/dark mode and your accent color, and updates live when either changes.
-- **Spell check:** uses the Windows spell checker. Right-click an underlined word for suggestions. Tasks containing Cyrillic are checked as Russian, everything else in the Windows display language. "Add to dictionary" saves the word to your Windows user dictionary (`%APPDATA%\Microsoft\Spelling\<lang>\default.dic`), shared with other apps that use the Windows spell checker.
+- **Line-by-line editing:** each task is a checkbox and a line of text.
+  - `Enter` adds a task.
+  - `Ctrl+Enter` checks it.
+  - `Alt+↑/↓` reorders.
+- **Daily rollover:** unfinished tasks move to the next day. Finished ones stay crossed off under the day you did them.
+- **History:** finished tasks grouped by date. Untick one to bring it back.
+- **Native look:** follows Windows light/dark mode and your accent color.
+- **Spell check:** uses the Windows spell checker. "Add to dictionary" saves to your Windows dictionary.
+- **Plain-text storage:** tasks are saved in `%APPDATA%\TrayTodo\tasks.md` as Markdown checklists, so you can read, edit or sync them.
+- **Startup:** starts with Windows and is listed in the Start menu.
 
-## Keys
+## Requirements
 
-| Key | Action |
-|---|---|
-| `Enter` | New line below (splits the line if the cursor is mid-text) |
-| `Ctrl+Enter` | Toggle the checkbox |
-| `Backspace` on an empty line | Delete it |
-| `↑` / `↓` | Move between lines |
-| `Alt+↑` / `Alt+↓` | Reorder the task |
-| `Esc` | Close the popup |
+- Windows 10 or 11
+- [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
 
-## Data
+## Build
 
-Tasks are stored in plain Markdown at `%APPDATA%\TrayTodo\tasks.md`, newest day first:
-
-```markdown
-# 2026-12-01
-- [ ] carried-over task
-- [x] finished today
-
-# 2026-11-30
-- [x] finished yesterday
+```powershell
+dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 ```
 
-You can edit this file by hand or sync it. Edits are picked up the next time the popup opens.
+From WSL, `./build.sh` builds with the Windows SDK, installs to `%LOCALAPPDATA%\Programs\TrayTodo` and restarts the app.
 
-## Build (from WSL)
+## Tip
 
-You need the .NET 10 SDK on Windows: `winget.exe install Microsoft.DotNet.SDK.10`.
+Windows 11 hides new tray icons in the `^` overflow. To keep this one visible, go to
+**Settings → Personalization → Taskbar → Other system tray icons** and turn **TrayTodo** on.
 
-```bash
-./build.sh            # publish to %LOCALAPPDATA%\Programs\TrayTodo and launch
-./build.sh --no-run
-```
+## License
 
-## Keep the icon visible (Windows 11)
-
-New tray icons go into the hidden `^` overflow by default. To keep this one next to the network and volume icons,
-go to **Settings → Personalization → Taskbar → Other system tray icons** and turn **TrayTodo** on.
+MIT — see [LICENSE](LICENSE).
