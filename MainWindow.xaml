@@ -52,7 +52,13 @@
                              IsHitTestVisible="False"/>
                   <TextBox x:Name="text" Grid.Column="1" Style="{StaticResource TaskText}"
                            Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
-                           PreviewKeyDown="Task_PreviewKeyDown" TextChanged="Task_TextChanged"/>
+                           PreviewKeyDown="Task_PreviewKeyDown" TextChanged="Task_TextChanged"
+                           ContextMenuOpening="Task_ContextMenuOpening">
+                    <!-- Our own menu (styled in App.xaml); WPF's built-in spell-check menu can't be styled. -->
+                    <TextBox.ContextMenu>
+                      <ContextMenu/>
+                    </TextBox.ContextMenu>
+                  </TextBox>
                   <TextBlock x:Name="placeholder" Grid.Column="1" Text="Add a task"
                              Foreground="{DynamicResource FgMuted}" Margin="2,7,0,0" VerticalAlignment="Top"
                              IsHitTestVisible="False" Visibility="Collapsed"/>

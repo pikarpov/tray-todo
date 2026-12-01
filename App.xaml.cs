@@ -62,6 +62,7 @@ public partial class App : Application
         if (rolled) _win.MarkDirty();
 
         FirstRunSetup();
+        EnsureStartMenuShortcut();
 
         var listener = new Thread(() =>
         {
@@ -117,6 +118,30 @@ public partial class App : Application
         {
             Autostart.RefreshPath();
         }
+    }
+
+    /// <summary>
+    /// Start menu entry so the app shows up in Windows search. Rewritten each launch so it
+    /// always points at the current exe. Launching it while running just opens the popup.
+    /// </summary>
+    static void EnsureStartMenuShortcut()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (exe == null) return;
+            var lnkPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Tray Todo.lnk");
+            var shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType == null) return;
+            dynamic shell = Activator.CreateInstance(shellType)!;
+            dynamic lnk = shell.CreateShortcut(lnkPath);
+            lnk.TargetPath = exe;
+            lnk.WorkingDirectory = Path.GetDirectoryName(exe);
+            lnk.Description = "Minimal to-do list in the system tray";
+            lnk.IconLocation = exe + ",0";
+            lnk.Save();
+        }
+        catch { /* cosmetic; never block startup */ }
     }
 
     static void OpenDataFolder()

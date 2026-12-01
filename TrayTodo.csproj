@@ -10,6 +10,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>assets\app.ico</ApplicationIcon>
     <AssemblyName>TrayTodo</AssemblyName>
     <RootNamespace>TrayTodo</RootNamespace>
     <Version>0.1.0</Version>

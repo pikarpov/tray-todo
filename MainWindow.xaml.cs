@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
@@ -412,6 +413,49 @@ public partial class MainWindow : Window
         if (sender is not TextBox tb) return;
         var lang = tb.Text.Any(c => c is >= '\u0400' and <= '\u04FF') ? Russian : DefaultLanguage;
         if (!Equals(tb.Language, lang)) tb.Language = lang;
+    }
+
+        /// <summary>
+    /// Builds the right-click menu: spelling suggestions for the word under the cursor, then the
+    /// usual edit commands. Replaces WPF's internal editor menu, which ignores app styles.
+    /// </summary>
+    void Task_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not TextBox tb || tb.ContextMenu is not { } menu) return;
+        menu.Items.Clear();
+        menu.PlacementTarget = tb;
+
+        // Mouse: the word under the pointer. Keyboard (Shift+F10 / menu key): the caret.
+        var index = e.CursorLeft >= 0
+            ? tb.GetCharacterIndexFromPoint(new Point(e.CursorLeft, e.CursorTop), snapToText: true)
+            : tb.CaretIndex;
+        if (index < 0) index = tb.CaretIndex;
+
+        if (tb.GetSpellingError(index) is { } error)
+        {
+            var any = false;
+            foreach (var suggestion in error.Suggestions.Take(5))
+            {
+                menu.Items.Add(new MenuItem
+                {
+                    Header = suggestion,
+                    FontWeight = FontWeights.SemiBold,
+                    Command = EditingCommands.CorrectSpellingError,
+                    CommandParameter = suggestion,
+                    CommandTarget = tb,
+                });
+                any = true;
+            }
+            if (!any) menu.Items.Add(new MenuItem { Header = "No suggestions", IsEnabled = false });
+            menu.Items.Add(new MenuItem { Header = "Ignore all", Command = EditingCommands.IgnoreSpellingError, CommandTarget = tb });
+            menu.Items.Add(new Separator());
+        }
+
+        menu.Items.Add(new MenuItem { Header = "Cut", Command = ApplicationCommands.Cut, CommandTarget = tb });
+        menu.Items.Add(new MenuItem { Header = "Copy", Command = ApplicationCommands.Copy, CommandTarget = tb });
+        menu.Items.Add(new MenuItem { Header = "Paste", Command = ApplicationCommands.Paste, CommandTarget = tb });
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = "Select all", Command = ApplicationCommands.SelectAll, CommandTarget = tb });
     }
 
         void Blank_MouseDown(object sender, MouseButtonEventArgs e)
