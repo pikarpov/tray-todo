@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -288,6 +289,13 @@ static class Bench
                 await Idle();
             }
 
+            // 1b. A real drag overlay (offscreen, like the popup) over a 60-task list, with a scripted
+            //     pointer: where does the overlay thread's time go while rows slide, the list
+            //     auto-scrolls or the wheel scrolls it? Not covered: WPF's handling of the real mouse
+            //     moves, and WPF re-rendering the hidden list as it scrolls (WPF rasterizes a window
+            //     only where it meets a display: scrolling this offscreen popup at 60 Hz costs ~1%).
+            await DragCpu(win, store, lines);
+
             // 2. History: rows in the list vs UI rows actually created.
             win.ShowHistory();
             await Idle();
@@ -460,6 +468,75 @@ static class Bench
             grip.InvalidateProperty(UIElement.VisibilityProperty);
         }
         container.UpdateLayout();
+    }
+
+    static async Task DragCpu(MainWindow win, TaskStore store, StringBuilder lines)
+    {
+        var extras = Enumerable.Range(0, 54).Select(i => new TaskItem { Text = $"Extra task {i}" }).ToList();
+        foreach (var x in extras) store.TodayItems.Insert(store.TodayItems.Count - 1, x);
+        win.TodayView.ScrollToHome();
+        await Idle();
+        var scale = VisualTreeHelper.GetDpi(win).DpiScaleY;
+        var listTop = (int)Math.Round(win.TodayView.PointToScreen(new Point(0, 0)).Y);
+        var vh = (int)Math.Round(win.TodayView.ViewportHeight * scale);
+        var mid = listTop + vh / 2;
+        lines.AppendLine($"drag CPU, real overlay offscreen, {store.TodayItems.Count} rows, view {vh} px, scale {scale:0.##}:");
+
+        var clock = Stopwatch.StartNew();
+        var mode = new int[1];
+        double Wave() => Math.Abs(Math.Sin(clock.Elapsed.TotalSeconds * 2 * Math.PI * 1.5));
+        int Cursor() => Volatile.Read(ref mode[0]) switch
+        {
+            1 => mid + (int)(60 * scale * Math.Sin(clock.Elapsed.TotalSeconds * 2 * Math.PI * 1.5)), // rows sliding
+            2 => listTop + vh - (int)(4 * scale), // held at the bottom edge
+            3 => listTop + (int)(4 * scale),      // held at the top edge
+            4 => listTop + vh - (int)((4 + 18 * Wave()) * scale), // moving within the bottom edge zone (24 DIP)
+            5 => listTop + (int)((4 + 18 * Wave()) * scale),      // ... the top one
+            _ => mid,
+        };
+
+        async Task<string> Drag(Func<Task> script)
+        {
+            win.TodayView.ScrollToHome();
+            await Idle();
+            await Task.Delay(300);
+            var item = store.TodayItems[3];
+            var row = (FrameworkElement)win.TaskListContainer(item)!;
+            Volatile.Write(ref mode[0], 0);
+            win.StartDrag(item, row, Cursor, new DragStats { Enabled = true });
+            await script();
+            var line = win.EndDrag() ?? "";
+            await Task.Delay(400); // the glide, and the overlay going away
+            await Idle();
+            var at = line.IndexOf("|  threads", StringComparison.Ordinal);
+            return at < 0 ? line : line[(at + 3)..];
+        }
+        async Task Hold(int m1, int m2 = -1)
+        {
+            Volatile.Write(ref mode[0], m1); await Task.Delay(2500);
+            if (m2 >= 0) { Volatile.Write(ref mode[0], m2); await Task.Delay(2500); }
+        }
+        async Task Wheel(bool wiggle)
+        {
+            if (wiggle) Volatile.Write(ref mode[0], 1);
+            for (var i = 0; i < 80; i++) { win.DragWheel(i / 20 % 2 == 0 ? -120 : 120); await Task.Delay(50); }
+        }
+
+        await Task.Delay(2000); // let the inserted rows' background work (spell check) settle
+        await Drag(() => Task.Delay(1000)); // warm-up
+        for (var rep = 0; rep < 2; rep++)
+        {
+            lines.AppendLine("  pointer still:                    " + await Drag(() => Task.Delay(3000)));
+            lines.AppendLine("  pointer moving (rows sliding):    " + await Drag(() => Hold(1)));
+            lines.AppendLine("  auto-scroll, pointer still:       " + await Drag(() => Hold(2, 3)));
+            lines.AppendLine("  auto-scroll, pointer moving:      " + await Drag(() => Hold(4, 5)));
+            lines.AppendLine("  wheel 20 notches/s, still:        " + await Drag(() => Wheel(false)));
+            lines.AppendLine("  wheel 20 notches/s, moving:       " + await Drag(() => Wheel(true)));
+        }
+
+        foreach (var x in extras) store.TodayItems.Remove(x);
+        win.TodayView.ScrollToHome();
+        await Idle();
     }
 
     static void SavePng(string path, int[] pixels, int w, int h, DpiScale dpi, bool premultiplied = false)

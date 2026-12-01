@@ -40,6 +40,7 @@ sealed class DragOverlay : IDisposable
     readonly Dispatcher _ui;
     readonly Action<int> _onScroll;
     readonly DragStats? _stats;
+    readonly Func<int>? _cursorY;
     readonly object _sync = new();
     volatile bool _stop;
     volatile bool _dropped;
@@ -54,8 +55,11 @@ sealed class DragOverlay : IDisposable
     /// <param name="x">Screen position of the list viewport's top-left corner (device px).</param>
     /// <param name="scale">Device pixels per DIP.</param>
     /// <param name="onScroll">Called on the UI thread with the overlay's scroll position (px), so the real list keeps up underneath.</param>
-    public DragOverlay(DragListRenderer.Setup list, int x, int y, double scale, Ghost ghost, Action<int> onScroll, DragStats? stats)
+    /// <param name="cursorY">Where the pointer is (screen y, device px), asked once per frame on the overlay thread; the real cursor by default (the bench scripts it).</param>
+    public DragOverlay(DragListRenderer.Setup list, int x, int y, double scale, Ghost ghost, Action<int> onScroll, DragStats? stats,
+        Func<int>? cursorY = null)
     {
+        _cursorY = cursorY;
         _setup = list;
         _list = new DragListRenderer(list);
         (_listX, _listY, _scale, _ghost, _onScroll, _stats) = (x, y, scale, ghost, onScroll, stats);
@@ -161,6 +165,9 @@ sealed class DragOverlay : IDisposable
             var edge = 24 * _scale;   // auto-scroll zone near the top/bottom edge
             var speed = 600 * _scale; // auto-scroll speed per second, steady at any frame rate
             var lastScrollPost = 0.0;
+            var measure = _stats is { Enabled: true };
+            if (measure) Volatile.Write(ref _stats!.OverlayThread, DragStats.GetCurrentThreadId());
+            var drawnScroll = int.MinValue;
 
             while (!_stop)
             {
@@ -170,10 +177,13 @@ sealed class DragOverlay : IDisposable
                     DispatchMessage(ref msg);
                 }
 
+                var frameStart = measure ? Stopwatch.GetTimestamp() : 0;
                 var now = clock.Elapsed.TotalSeconds;
                 var dt = now - last;
                 last = now;
-                Native.GetCursorPos(out var cursor);
+                Native.POINT cursor;
+                if (_cursorY != null) cursor = new Native.POINT { Y = _cursorY() };
+                else Native.GetCursorPos(out cursor);
 
                 int nextGhost;
                 bool redraw;
@@ -189,7 +199,15 @@ sealed class DragOverlay : IDisposable
                         _list.Aim(cursor.Y - _ghost.Grab - _listY + _list.Scroll);
                     }
                     _list.Step(dt);
+                    var composeStart = measure ? Stopwatch.GetTimestamp() : 0;
                     redraw = _list.Render(listSurface.Pixels, out dirtyTop, out dirtyBottom);
+                    if (measure && !_dropped)
+                    {
+                        _stats!.ComposeTicks += Stopwatch.GetTimestamp() - composeStart;
+                        if (redraw) { _stats.Redraws++; _stats.UploadLines += dirtyBottom - dirtyTop; }
+                        if (_list.ScrollPx != drawnScroll && drawnScroll != int.MinValue) _stats.ScrolledFrames++;
+                    }
+                    drawnScroll = _list.ScrollPx;
 
                     if (_glideTarget != int.MinValue)
                     {
@@ -216,16 +234,29 @@ sealed class DragOverlay : IDisposable
                             lastScrollPost = now;
                             Volatile.Write(ref _postedScroll, _list.ScrollPx);
                             _ui.BeginInvoke(_postScroll);
+                            if (measure) _stats!.ScrollPosts++;
                         }
                     }
                 }
 
+                var uploadStart = measure ? Stopwatch.GetTimestamp() : 0;
                 if (redraw) listSurface.Present(listWnd, _listX, _listY, dirtyTop, dirtyBottom, opaque: true);
+                if (measure && !_dropped) _stats!.UploadTicks += Stopwatch.GetTimestamp() - uploadStart;
 
                 if (nextGhost != ghostY)
                 {
+                    var moveStart = measure ? Stopwatch.GetTimestamp() : 0;
                     ghostY = nextGhost;
-                    Native.SetWindowPos(ghostWnd, IntPtr.Zero, _ghost.X, ghostY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    // Through UpdateLayeredWindow rather than SetWindowPos: same result, well under
+                    // half the cost (measured with --bench: ~0.5 ms vs ~1.35 ms per move).
+                    ghostSurface.Move(ghostWnd, _ghost.X, ghostY);
+                    if (measure && !_dropped) { _stats!.GhostTicks += Stopwatch.GetTimestamp() - moveStart; _stats.GhostMoves++; }
+                }
+                if (measure && !_dropped) _stats!.BusyTicks += Stopwatch.GetTimestamp() - frameStart;
+                if (measure && !_dropped && _stats!.GhostChecked < 50 && GetWindowRect(ghostWnd, out var at))
+                {
+                    _stats.GhostChecked++; // the window really is where it was moved to
+                    if (at.Top != ghostY || at.Left != _ghost.X) _stats.GhostMisplaced++;
                 }
                 // Wait for the next composition pass (display refresh). If there is none to wait for
                 // (display off, session disconnected), don't spin.
@@ -282,6 +313,19 @@ sealed class DragOverlay : IDisposable
             UpdateLayeredWindowIndirect(hwnd, &info);
         }
 
+        /// <summary>Moves the window without touching its content (cheaper than SetWindowPos for a layered window).</summary>
+        public void Move(IntPtr hwnd, int x, int y)
+        {
+            var pos = new POINT { X = x, Y = y };
+            var blend = new BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
+            var info = new UPDATELAYEREDWINDOWINFO
+            {
+                cbSize = (uint)sizeof(UPDATELAYEREDWINDOWINFO),
+                pptDst = &pos, pblend = &blend, dwFlags = ULW_ALPHA,
+            };
+            UpdateLayeredWindowIndirect(hwnd, &info);
+        }
+
         public void Dispose()
         {
             if (_oldBmp != IntPtr.Zero) SelectObject(_memDc, _oldBmp);
@@ -320,7 +364,6 @@ sealed class DragOverlay : IDisposable
     const uint WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80,
         WS_EX_NOACTIVATE = 0x8000000, WS_EX_TOPMOST = 0x8;
     const int SW_SHOWNOACTIVATE = 4;
-    const uint SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
     const uint ULW_ALPHA = 2, ULW_OPAQUE = 4, PM_REMOVE = 1;
 
     delegate IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
@@ -375,6 +418,7 @@ sealed class DragOverlay : IDisposable
     [DllImport("user32.dll", EntryPoint = "DefWindowProcW")] static extern IntPtr DefWindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] static extern unsafe bool UpdateLayeredWindowIndirect(IntPtr hwnd, UPDATELAYEREDWINDOWINFO* info);
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
