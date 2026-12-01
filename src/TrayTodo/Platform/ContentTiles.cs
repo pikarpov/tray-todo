@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace TrayTodo;
@@ -39,8 +40,8 @@ sealed class ContentTiles
         Interlocked.Increment(ref _version);
     }
 
-    /// <summary>Copies <paramref name="count"/> lines from content line <paramref name="y"/> into <paramref name="dst"/>; lines not rendered yet (or outside the content) come out as <paramref name="fallback"/>.</summary>
-    public void CopyLines(int y, int count, Span<int> dst, int fallback)
+    /// <summary>Copies <paramref name="count"/> lines from content line <paramref name="y"/> into <paramref name="dst"/>; lines not rendered yet (or outside the content) come out as <paramref name="fallback"/>. Strips not rendered yet are added to <paramref name="missing"/>.</summary>
+    public void CopyLines(int y, int count, Span<int> dst, int fallback, List<int>? missing = null)
     {
         while (count > 0)
         {
@@ -55,6 +56,7 @@ sealed class ContentTiles
                 offset = y - i * TileHeight;
                 n = Math.Min(count, Rows(i) - offset);
                 tile = Volatile.Read(ref _tiles[i]);
+                if (tile == null && missing != null && !missing.Contains(i)) missing.Add(i);
             }
             var part = dst.Slice(0, n * Width);
             if (tile != null) tile.AsSpan(offset * Width, n * Width).CopyTo(part);

@@ -42,7 +42,7 @@ sealed class DragOverlay : IDisposable
     readonly DragStats? _stats;
     readonly object _sync = new();
     volatile bool _stop;
-    bool _dropped;
+    volatile bool _dropped;
     int _glideTarget = int.MinValue;
     Action? _done;
     readonly double _scale;
@@ -63,7 +63,7 @@ sealed class DragOverlay : IDisposable
         _postScroll = () =>
         {
             Volatile.Write(ref _scrollQueued, 0);
-            if (!_stop) _onScroll(Volatile.Read(ref _postedScroll));
+            if (!_stop && !_dropped) _onScroll(Volatile.Read(ref _postedScroll)); // after a drop, the drop's own scroll stands
         };
         _thread = new Thread(Run, 256 * 1024) { IsBackground = true, Name = "TrayTodo.DragOverlay", Priority = ThreadPriority.AboveNormal };
         _thread.Start();

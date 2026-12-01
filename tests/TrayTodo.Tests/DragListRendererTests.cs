@@ -136,12 +136,18 @@ public class DragListRendererTests
         s.HintBelowAlpha = 1;
         var r = new DragListRenderer(s);
         var frame = new int[W * 40];
+        // (Setup's HintAbove is set below, before the first render.)
         var full = new int[W * 40];
+        s.HintAbove = Enumerable.Repeat(unchecked((int)0x40000000), W * 4).ToArray();
+        s.HintAboveHeight = 4;
+        var scrolls = new[] { 0.0, 3, 3, -7, 0, 12, -1, 0, 0, 2 };
+        var k = 0;
         foreach (var aim in new[] { 26, 0, 14, 30, 5 })
         {
             r.Aim(aim);
             for (var i = 0; i < 12; i++)
             {
+                r.ScrollBy(scrolls[k++ % scrolls.Length]); // scrolling, fades coming and going
                 r.Step(1 / 120.0);
                 r.Render(frame, out _, out _);
                 r.RenderLines(full, 0, 40);
@@ -167,4 +173,26 @@ public class DragListRendererTests
         tiles.Set(1, new int[ContentTiles.TileHeight]);
         Assert.NotEqual(v, tiles.Version);
     }
+
+    [Fact]
+    public void A_strip_arriving_redraws_the_view_only_if_the_view_was_missing_it()
+    {
+        // 600 px of content, 3 strips; the view shows the first 40 lines.
+        const int h = 600;
+        var tiles = new ContentTiles(W, h);
+        var s = Setup(from: 0, viewHeight: 40);
+        s.Content = tiles;
+        s.ContentHeight = h;
+        var r = new DragListRenderer(s);
+        var frame = new int[W * 40];
+        Assert.True(r.Render(frame, out _, out _));          // first frame: all background, strip 0 missing
+        tiles.Set(2, new int[W * tiles.Rows(2)]);             // far below: nothing on screen changes
+        Assert.False(r.Render(frame, out _, out _));
+        tiles.Set(0, Enumerable.Repeat(Color(9), W * ContentTiles.TileHeight).ToArray());
+        Assert.True(r.Render(frame, out var top, out var bottom)); // the view's own strip: redraw it all
+        Assert.Equal((0, 40), (top, bottom));
+        Assert.Equal(Color(9), Pixel2(frame, 30));
+    }
+
+    static int Pixel2(int[] frame, int y) => frame[y * W];
 }

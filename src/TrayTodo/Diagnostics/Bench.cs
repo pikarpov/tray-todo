@@ -124,6 +124,7 @@ static class Bench
                 }
                 lines.AppendLine($"drag compose: {clock.Elapsed.TotalMilliseconds * 1000 / frames:N0} µs per frame ({w}x{vh} px, {redraws} of {frames} frames redrawn)");
                 item.IsDragging = false;
+                win.ReleaseLift();
 
                 // Long list (200 tasks), scrolled to the bottom: the overlay must start from the same
                 // picture there too; and what a grab costs (time, memory) and a frame costs there.
@@ -169,11 +170,37 @@ static class Bench
                     if (r2.Render()) redraws2++;
                 }
                 lines.AppendLine($"long list compose, 2-row moves: {clock2.Elapsed.TotalMilliseconds * 1000 / frames:N0} µs per frame ({redraws2} of {frames} frames redrawn)");
+                // Auto-scrolling up at the edge (600 DIP/s), the strips coming in ahead of it.
+                var snap = win.CurrentDragSnapshot!;
+                var clock3 = Stopwatch.StartNew();
+                var strips = 0.0;
+                var renderMs = 0.0;
+                var lines3 = 0;
+                for (var f = 0; f < frames; f++)
+                {
+                    r2.ScrollBy(-600 * sc / 120);
+                    if (f % 8 == 0) // the 15 Hz scroll sync's prefetch
+                    {
+                        var t0 = clock3.Elapsed.TotalMilliseconds;
+                        snap.Ensure(r2.ScrollPx - s2.ViewHeight, r2.ScrollPx + 2 * s2.ViewHeight);
+                        strips += clock3.Elapsed.TotalMilliseconds - t0;
+                    }
+                    r2.Aim(r2.ScrollPx + 10);
+                    r2.Step(1 / 120.0);
+                    var t1 = clock3.Elapsed.TotalMilliseconds;
+                    r2.Render(r2.Frame, out var dt0, out var db0);
+                    renderMs += clock3.Elapsed.TotalMilliseconds - t1;
+                    lines3 += db0 - dt0;
+                }
+                lines.AppendLine($"  of which Render {renderMs * 1000 / frames:N0} µs, upload span avg {lines3 / frames} lines");
+                lines.AppendLine($"long list compose, auto-scrolling: {(clock3.Elapsed.TotalMilliseconds - strips) * 1000 / frames:N0} µs per frame, plus {strips:N0} ms rendering strips (UI thread) over {frames / 120.0:N0} s");
+
                 r2.Aim(s2.DragTop + 2 * s2.DragHeight);
                 for (var i = 0; i < 60; i++) r2.Step(1 / 120.0);
                 r2.Render();
                 SavePng(Path.Combine(dir, "drag-long-settled.png"), r2.Frame, s2.Width, s2.ViewHeight, VisualTreeHelper.GetDpi(win));
                 mid.IsDragging = false;
+                win.ReleaseLift();
 
                 // Back to the original list, so the sections below measure the same thing as before.
                 foreach (var x in extras) store.TodayItems.Remove(x);

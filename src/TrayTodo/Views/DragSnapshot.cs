@@ -18,6 +18,7 @@ sealed class DragSnapshot
     readonly Brush _background;
     readonly DpiScale _dpi;
     readonly double _width;
+    RenderTargetBitmap? _target; // reused for every full-height strip
 
     public DragSnapshot(List<(Visual Row, Rect Area)> rows, Brush background, DpiScale dpi, double width, double height)
     {
@@ -64,7 +65,13 @@ sealed class DragSnapshot
                 dc.DrawRectangle(Brush(row, area.Size), null, new Rect(area.X, area.Y - top, area.Width, area.Height));
             }
         }
-        var bmp = new RenderTargetBitmap(Tiles.Width, rows, _dpi.PixelsPerInchX, _dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        RenderTargetBitmap bmp;
+        if (rows == ContentTiles.TileHeight)
+        {
+            bmp = _target ??= new RenderTargetBitmap(Tiles.Width, rows, _dpi.PixelsPerInchX, _dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+            bmp.Clear();
+        }
+        else bmp = new RenderTargetBitmap(Tiles.Width, rows, _dpi.PixelsPerInchX, _dpi.PixelsPerInchY, PixelFormats.Pbgra32);
         bmp.Render(dv);
         var pixels = new int[Tiles.Width * rows];
         bmp.CopyPixels(pixels, Tiles.Width * 4, 0);
