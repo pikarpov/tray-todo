@@ -34,23 +34,43 @@
     <ScrollViewer x:Name="TodayView" Grid.Row="1" Focusable="False"
                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <DockPanel MinHeight="{Binding ViewportHeight, ElementName=TodayView}">
-        <ItemsControl x:Name="TaskList" DockPanel.Dock="Top" Margin="8,0,6,0" Focusable="False">
+        <ItemsControl x:Name="TaskList" DockPanel.Dock="Top" Margin="2,0,6,0" Focusable="False"
+                      MouseMove="TaskList_MouseMove" MouseLeftButtonUp="TaskList_MouseUp"
+                      LostMouseCapture="TaskList_LostMouseCapture">
           <ItemsControl.ItemTemplate>
             <DataTemplate DataType="{x:Type local:TaskItem}">
-              <Border x:Name="row" CornerRadius="6" Background="Transparent" Margin="0,1" Padding="2,0">
+              <Border x:Name="row" CornerRadius="6" Background="Transparent" Margin="0,1" Padding="0">
                 <Grid>
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="30"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="28"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="28"/>
                   </Grid.ColumnDefinitions>
-                  <CheckBox x:Name="check" Style="{StaticResource TaskCheck}" IsChecked="{Binding Done}"
+                  <!-- Drag handle (shown on hover): drag up/down to reorder -->
+                  <Border x:Name="grip" Background="Transparent" Cursor="SizeNS" Visibility="Hidden"
+                          ToolTip="Drag to reorder" MouseLeftButtonDown="Grip_MouseDown">
+                    <Path Fill="{DynamicResource FgMuted}" HorizontalAlignment="Center" VerticalAlignment="Top"
+                          Margin="0,11,0,0">
+                      <Path.Data>
+                        <GeometryGroup>
+                          <EllipseGeometry Center="1.5,1.5" RadiusX="1.3" RadiusY="1.3"/>
+                          <EllipseGeometry Center="6,1.5" RadiusX="1.3" RadiusY="1.3"/>
+                          <EllipseGeometry Center="1.5,6" RadiusX="1.3" RadiusY="1.3"/>
+                          <EllipseGeometry Center="6,6" RadiusX="1.3" RadiusY="1.3"/>
+                          <EllipseGeometry Center="1.5,10.5" RadiusX="1.3" RadiusY="1.3"/>
+                          <EllipseGeometry Center="6,10.5" RadiusX="1.3" RadiusY="1.3"/>
+                        </GeometryGroup>
+                      </Path.Data>
+                    </Path>
+                  </Border>
+                  <CheckBox x:Name="check" Grid.Column="1" Style="{StaticResource TaskCheck}" IsChecked="{Binding Done}"
                             HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"/>
-                  <TextBlock x:Name="plus" Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                  <TextBlock x:Name="plus" Grid.Column="1" Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                              FontSize="12" Foreground="{DynamicResource FgMuted}" Visibility="Collapsed"
                              HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,11,0,0"
                              IsHitTestVisible="False"/>
-                  <TextBox x:Name="text" Grid.Column="1" Style="{StaticResource TaskText}"
+                  <TextBox x:Name="text" Grid.Column="2" Style="{StaticResource TaskText}"
                            Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
                            PreviewKeyDown="Task_PreviewKeyDown" TextChanged="Task_TextChanged"
                            ContextMenuOpening="Task_ContextMenuOpening">
@@ -59,10 +79,10 @@
                       <ContextMenu/>
                     </TextBox.ContextMenu>
                   </TextBox>
-                  <TextBlock x:Name="placeholder" Grid.Column="1" Text="Add a task"
+                  <TextBlock x:Name="placeholder" Grid.Column="2" Text="Add a task"
                              Foreground="{DynamicResource FgMuted}" Margin="2,7,0,0" VerticalAlignment="Top"
                              IsHitTestVisible="False" Visibility="Collapsed"/>
-                  <Button x:Name="del" Grid.Column="2" Style="{StaticResource IconButton}"
+                  <Button x:Name="del" Grid.Column="3" Style="{StaticResource IconButton}"
                           Width="24" Height="24" FontSize="10" Content="&#xE711;" ToolTip="Delete"
                           VerticalAlignment="Top" Margin="0,5,0,0" Visibility="Hidden" Click="Delete_Click"/>
                 </Grid>
@@ -75,16 +95,23 @@
                 <Trigger SourceName="row" Property="IsMouseOver" Value="True">
                   <Setter TargetName="row" Property="Background" Value="{DynamicResource RowHover}"/>
                   <Setter TargetName="del" Property="Visibility" Value="Visible"/>
+                  <Setter TargetName="grip" Property="Visibility" Value="Visible"/>
                 </Trigger>
                 <Trigger SourceName="row" Property="IsKeyboardFocusWithin" Value="True">
                   <Setter TargetName="row" Property="Background" Value="{DynamicResource RowHover}"/>
                 </Trigger>
+                <DataTrigger Binding="{Binding IsDragging}" Value="True">
+                  <Setter TargetName="row" Property="Background" Value="{DynamicResource MenuHover}"/>
+                  <Setter TargetName="grip" Property="Visibility" Value="Visible"/>
+                  <Setter TargetName="del" Property="Visibility" Value="Hidden"/>
+                </DataTrigger>
                 <!-- Last, so it wins over hover: empty "Add a task" line -->
                 <DataTrigger Binding="{Binding IsEmpty}" Value="True">
                   <Setter TargetName="check" Property="Visibility" Value="Hidden"/>
                   <Setter TargetName="plus" Property="Visibility" Value="Visible"/>
                   <Setter TargetName="placeholder" Property="Visibility" Value="Visible"/>
                   <Setter TargetName="del" Property="Visibility" Value="Hidden"/>
+                  <Setter TargetName="grip" Property="Visibility" Value="Hidden"/>
                 </DataTrigger>
               </DataTemplate.Triggers>
             </DataTemplate>

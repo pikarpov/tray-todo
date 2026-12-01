@@ -33,6 +33,20 @@ public sealed class TaskItem : INotifyPropertyChanged
 
     public bool IsEmpty => string.IsNullOrWhiteSpace(_text);
 
+    bool _dragging;
+
+    /// <summary>UI-only: this row is being dragged. Not saved.</summary>
+    public bool IsDragging
+    {
+        get => _dragging;
+        set
+        {
+            if (_dragging == value) return;
+            _dragging = value;
+            Raise();
+        }
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     void Raise([CallerMemberName] string? name = null) =>

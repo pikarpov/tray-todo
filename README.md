@@ -10,7 +10,7 @@ like the Wi-Fi and volume flyouts. Type your tasks and tick them off. Click away
 - **Line-by-line editing:** each task is a checkbox and a line of text.
   - `Enter` adds a task.
   - `Ctrl+Enter` checks it.
-  - `Alt+↑/↓` reorders.
+  - Drag the handle that appears on hover, or press `Alt+↑/↓`, to reorder by priority.
 - **Daily rollover:** unfinished tasks move to the next day. Finished ones stay crossed off under the day you did them.
 - **History:** finished tasks grouped by date. Untick one to bring it back.
 - **Native look:** follows Windows light/dark mode and your accent color.

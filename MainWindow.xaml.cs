@@ -491,7 +491,65 @@ public partial class MainWindow : Window
         }
     }
 
-    void Blank_MouseDown(object sender, MouseButtonEventArgs e)
+    // ---------- drag to reorder ----------
+
+    TaskItem? _dragItem;
+
+    void Grip_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not TaskItem { IsEmpty: false } item) return;
+        e.Handled = true;
+        _dragItem = item;
+        item.IsDragging = true;
+        Mouse.OverrideCursor = Cursors.SizeNS;
+        // Capture on the list, not the grip: moving an item can regenerate its row.
+        Mouse.Capture(TaskList, CaptureMode.SubTree);
+    }
+
+    void TaskList_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragItem == null) return;
+
+        // Auto-scroll near the top/bottom edge of the list viewport.
+        var yView = e.GetPosition(TodayView).Y;
+        if (yView < 24) TodayView.ScrollToVerticalOffset(TodayView.VerticalOffset - 8);
+        else if (yView > TodayView.ViewportHeight - 24) TodayView.ScrollToVerticalOffset(TodayView.VerticalOffset + 8);
+
+        var y = e.GetPosition(TaskList).Y;
+        var idx = Items.IndexOf(_dragItem);
+        var last = Items.Count > 0 && Items[^1].IsEmpty ? Items.Count - 2 : Items.Count - 1; // stay above "Add a task"
+
+        // Swap with a neighbor once the pointer passes that neighbor's midpoint. Stable even when
+        // rows have different heights (wrapped text).
+        if (idx < last && y > RowMid(idx + 1)) Items.Move(idx, idx + 1);
+        else if (idx > 0 && y < RowMid(idx - 1)) Items.Move(idx, idx - 1);
+    }
+
+    double RowMid(int index)
+    {
+        if (TaskList.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement c) return double.NaN;
+        var top = c.TranslatePoint(new Point(0, 0), TaskList).Y;
+        return top + c.ActualHeight / 2;
+    }
+
+    void TaskList_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_dragItem == null) return;
+        e.Handled = true;
+        TaskList.ReleaseMouseCapture(); // ends the drag via LostMouseCapture
+    }
+
+    void TaskList_LostMouseCapture(object sender, MouseEventArgs e) => EndDrag();
+
+    void EndDrag()
+    {
+        if (_dragItem == null) return;
+        _dragItem.IsDragging = false;
+        _dragItem = null;
+        Mouse.OverrideCursor = null;
+    }
+
+        void Blank_MouseDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
         EnsureTrailingEmpty(); // clicking below the list starts a new task
