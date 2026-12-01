@@ -23,6 +23,7 @@ static class Theme
         ["Bg"] = 0x202020, ["RowHover"] = 0x2D2D2D, ["Pressed"] = 0x383838, ["Divider"] = 0x2E2E2E,
         ["Fg"] = 0xF3F3F3, ["FgMuted"] = 0x9E9E9E, ["FgDone"] = 0x7A7A7A, ["Outline"] = 0x8A8A8A,
         ["Thumb"] = 0x4A4A4A, ["TipBg"] = 0x2B2B2B, ["TipBorder"] = 0x3A3A3A, ["Frame"] = 0x3A3A3A,
+        ["MenuHover"] = 0x3A3A3A,
     };
 
     static readonly Dictionary<string, uint> Light = new()
@@ -30,6 +31,7 @@ static class Theme
         ["Bg"] = 0xF9F9F9, ["RowHover"] = 0xEDEDED, ["Pressed"] = 0xE3E3E3, ["Divider"] = 0xE5E5E5,
         ["Fg"] = 0x1B1B1B, ["FgMuted"] = 0x606060, ["FgDone"] = 0x9A9A9A, ["Outline"] = 0x858585,
         ["Thumb"] = 0xC2C2C2, ["TipBg"] = 0xF9F9F9, ["TipBorder"] = 0xD5D5D5, ["Frame"] = 0xD5D5D5,
+        ["MenuHover"] = 0xEAEAEA,
     };
 
     public static bool IsLight { get; private set; }
