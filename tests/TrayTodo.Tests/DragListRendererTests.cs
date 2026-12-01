@@ -115,4 +115,15 @@ public class DragListRendererTests
         r.Render();
         Assert.Equal(Bg, Pixel(r, 29));
     }
+
+    [Fact]
+    public void Dragged_row_stays_between_the_first_and_last_task()
+    {
+        var r = new DragListRenderer(Setup(from: 1));
+        Assert.Equal(0, r.MinDragTop);
+        Assert.Equal(30, r.MaxDragTop); // the last task slot; "Add a task" (40..50) is off limits
+        r.Aim(1000);
+        Assert.Equal(3, r.Target);
+        Assert.Equal(30, r.SlotTop());
+    }
 }

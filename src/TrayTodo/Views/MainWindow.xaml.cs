@@ -677,7 +677,14 @@ public partial class MainWindow : Window
         }
 
         var bg = (TryFindResource("Bg") as SolidColorBrush)?.Color ?? Colors.Black;
+        // The snapshot comes out shifted by the scroll position (blank when scrolled far), so take it
+        // scrolled to the top. Both changes happen before the next render: nothing flickers.
+        var scroll = TodayView.VerticalOffset;
+        TodayView.ScrollToVerticalOffset(0);
+        TodayView.UpdateLayout();
         var snapshot = Snapshot(content, content.ActualWidth, content.ActualHeight, bg, out var w, out var h);
+        TodayView.ScrollToVerticalOffset(scroll);
+        TodayView.UpdateLayout();
         return new DragListRenderer.Setup
         {
             Content = snapshot, Width = w, ContentHeight = h,
@@ -685,7 +692,7 @@ public partial class MainWindow : Window
             Background = unchecked((int)0xFF000000) | (bg.R << 16) | (bg.G << 8) | bg.B,
             Index = index.ToArray(), Top = top.ToArray(), Height = height.ToArray(),
             From = from, DragTop = RowTop(row), DragHeight = RowHeight(row),
-            Scroll = TodayView.VerticalOffset * scale,
+            Scroll = scroll * scale,
             HintAbove = HintPixels(MoreAbove, content.ActualWidth, out var ha), HintAboveHeight = ha, HintAboveAlpha = MoreAbove.Opacity,
             HintBelow = HintPixels(MoreBelow, content.ActualWidth, out var hb), HintBelowHeight = hb, HintBelowAlpha = MoreBelow.Opacity,
         };
@@ -822,13 +829,15 @@ public partial class MainWindow : Window
         _dragItem = null;
         Mouse.OverrideCursor = null;
         _dragStats.Finish(RenderOptions.ProcessRenderMode.ToString());
-
         var overlay = _overlay;
         var glide = overlay != null && IsVisible;
         var (target, scrollPx) = overlay?.Drop(glide ? () => DisposeOverlay(overlay) : null)
                                  ?? (Items.IndexOf(item), -1);
 
+        // Never past the blank "Add a task" line, whatever the list did meanwhile.
         var from = Items.IndexOf(item);
+        var last = Items.Count - 1 - (Items[^1].IsEmpty && !ReferenceEquals(Items[^1], item) ? 1 : 0);
+        target = Math.Clamp(target, 0, Math.Max(0, last));
         if (from >= 0 && target != from) Items.Move(from, target);
         item.IsDragging = false;
         if (scrollPx >= 0) TodayView.ScrollToVerticalOffset(scrollPx / VisualTreeHelper.GetDpi(this).DpiScaleY);

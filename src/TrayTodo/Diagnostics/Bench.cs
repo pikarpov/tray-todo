@@ -105,6 +105,13 @@ static class Bench
                 SavePng(Path.Combine(dir, "drag-window.png"), crop, w, vh, dpi);
                 lines.AppendLine($"drag seam vs WPF render (scale {dpi.DpiScaleY:0.##}): {differ} of {w * vh} px differ, largest channel difference {worst}");
 
+                // Dragged two rows down and settled: the old slot should be closed, the gap two rows lower.
+                r.Aim(setup.DragTop + 2 * setup.DragHeight);
+                for (var i = 0; i < 60; i++) r.Step(1 / 120.0);
+                r.Render();
+                SavePng(Path.Combine(dir, "drag-settled.png"), r.Frame, w, vh, dpi);
+                lines.AppendLine($"drag settled: target {r.Target}, settled {r.Settled}");
+
                 // Every row sliding back and forth, the way a fast drag does.
                 var clock = Stopwatch.StartNew();
                 var redraws = 0;
@@ -117,6 +124,33 @@ static class Bench
                 }
                 lines.AppendLine($"drag compose: {clock.Elapsed.TotalMilliseconds * 1000 / frames:N0} µs per frame ({w}x{vh} px, {redraws} of {frames} frames redrawn)");
                 item.IsDragging = false;
+
+                // Long list, scrolled to the bottom: the overlay must start from the same picture there too.
+                for (var i = 0; i < 20; i++) store.TodayItems.Insert(store.TodayItems.Count - 1, new TaskItem { Text = $"Extra {i}" });
+                await Idle();
+                win.TodayView.ScrollToEnd();
+                await Idle();
+                var mid = store.TodayItems[12];
+                var s2 = win.LiftForDrag(mid, (FrameworkElement)win.TaskListContainer(mid)!);
+                var r2 = new DragListRenderer(s2);
+                var sc = VisualTreeHelper.GetDpi(win).DpiScaleY;
+                await Idle();
+                r2.Render();
+                SavePng(Path.Combine(dir, "drag-long-start.png"), r2.Frame, s2.Width, s2.ViewHeight, VisualTreeHelper.GetDpi(win));
+                var (shot2, sw2, _) = Capture(win);
+                var at2 = win.TodayView.TranslatePoint(new Point(0, 0), win);
+                int ox2 = (int)Math.Round(at2.X * sc), oy2 = (int)Math.Round(at2.Y * sc), differ2 = 0;
+                var crop2 = new int[s2.Width * s2.ViewHeight];
+                for (var y = 0; y < s2.ViewHeight; y++)
+                    for (var x = 0; x < s2.Width; x++)
+                        if (r2.Frame[y * s2.Width + x] != (crop2[y * s2.Width + x] = shot2[(oy2 + y) * sw2 + ox2 + x] | unchecked((int)0xFF000000))) differ2++;
+                SavePng(Path.Combine(dir, "drag-long-window.png"), crop2, s2.Width, s2.ViewHeight, VisualTreeHelper.GetDpi(win));
+                lines.AppendLine($"long list seam: {differ2} px differ");
+                r2.Aim(s2.DragTop + 2 * s2.DragHeight);
+                for (var i = 0; i < 60; i++) r2.Step(1 / 120.0);
+                r2.Render();
+                SavePng(Path.Combine(dir, "drag-long-settled.png"), r2.Frame, s2.Width, s2.ViewHeight, VisualTreeHelper.GetDpi(win));
+                mid.IsDragging = false;
             }
 
             // 2. History: rows in the list vs UI rows actually created.

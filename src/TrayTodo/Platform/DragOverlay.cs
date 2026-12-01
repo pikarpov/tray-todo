@@ -97,8 +97,8 @@ sealed class DragOverlay : IDisposable
             ghostSurface = new Surface(_ghost.Width, _ghost.Height);
 
             lock (_sync) _list.Render();
-            listSurface.Present(listWnd, _list.Frame, _listX, _listY, opaque: true);
-            ghostSurface.Present(ghostWnd, _ghost.Pixels, _ghost.X, _ghost.Y, opaque: false);
+            listSurface.Present(listWnd, _list.Frame, _listX, _listY);
+            ghostSurface.Present(ghostWnd, _ghost.Pixels, _ghost.X, _ghost.Y);
             ShowWindow(listWnd, SW_SHOWNOACTIVATE);
             ShowWindow(ghostWnd, SW_SHOWNOACTIVATE); // shown last: on top of the list
 
@@ -154,7 +154,10 @@ sealed class DragOverlay : IDisposable
                     }
                     else
                     {
-                        nextGhost = Math.Clamp(cursor.Y - _ghost.Grab - _ghost.Pad, minY, maxY);
+                        // Within the tasks (not past the first or last one) and within the visible list.
+                        var lo = Math.Max(minY, _listY + _list.MinDragTop - _list.ScrollPx - _ghost.Pad);
+                        var hi = Math.Max(lo, Math.Min(maxY, _listY + _list.MaxDragTop - _list.ScrollPx - _ghost.Pad));
+                        nextGhost = Math.Clamp(cursor.Y - _ghost.Grab - _ghost.Pad, lo, hi);
                         // Keep the real list scrolled along underneath (one queued update at a time).
                         if (_list.ScrollPx != _postedScroll && Interlocked.Exchange(ref _scrollQueued, 1) == 0)
                         {
@@ -168,7 +171,8 @@ sealed class DragOverlay : IDisposable
                     }
                 }
 
-                if (redraw) listSurface.Present(listWnd, _list.Frame, _listX, _listY, opaque: true);
+                if (redraw) listSurface.Present(listWnd, _list.Frame, _listX, _listY);
+
                 if (nextGhost != ghostY)
                 {
                     ghostY = nextGhost;
@@ -207,14 +211,14 @@ sealed class DragOverlay : IDisposable
             _oldBmp = SelectObject(_memDc, _dib);
         }
 
-        public void Present(IntPtr hwnd, int[] pixels, int x, int y, bool opaque)
+        public void Present(IntPtr hwnd, int[] pixels, int x, int y)
         {
             Marshal.Copy(pixels, 0, _bits, _w * _h);
             var pos = new POINT { X = x, Y = y };
             var size = new SIZE { cx = _w, cy = _h };
             var src = new POINT();
             var blend = new BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
-            UpdateLayeredWindow(hwnd, _screenDc, ref pos, ref size, _memDc, ref src, 0, ref blend, opaque ? ULW_OPAQUE : ULW_ALPHA);
+            UpdateLayeredWindow(hwnd, _screenDc, ref pos, ref size, _memDc, ref src, 0, ref blend, ULW_ALPHA);
         }
 
         public void Dispose()
@@ -256,7 +260,7 @@ sealed class DragOverlay : IDisposable
         WS_EX_NOACTIVATE = 0x8000000, WS_EX_TOPMOST = 0x8;
     const int SW_SHOWNOACTIVATE = 4;
     const uint SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
-    const uint ULW_ALPHA = 2, ULW_OPAQUE = 4, PM_REMOVE = 1;
+    const uint ULW_ALPHA = 2, PM_REMOVE = 1;
 
     delegate IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 

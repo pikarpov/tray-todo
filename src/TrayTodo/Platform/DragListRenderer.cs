@@ -61,6 +61,10 @@ sealed class DragListRenderer
     public double MaxScroll => Math.Max(0, _s.ContentHeight - _s.ViewHeight);
     public int ScrollPx => (int)Math.Round(Scroll);
 
+    /// <summary>Highest and lowest top the dragged row can have (content px): the first and last task slots, never over "Add a task".</summary>
+    public int MinDragTop => _spanTop;
+    public int MaxDragTop => _spanBottom - _s.DragHeight;
+
     /// <summary>Moves the view by <paramref name="delta"/> px (auto-scroll), within the content.</summary>
     public void ScrollBy(double delta) => Scroll = Math.Clamp(Scroll + delta, 0, MaxScroll);
 
