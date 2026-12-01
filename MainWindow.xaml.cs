@@ -416,8 +416,9 @@ public partial class MainWindow : Window
     }
 
         /// <summary>
-    /// Builds the right-click menu: spelling suggestions for the word under the cursor, then the
-    /// usual edit commands. Replaces WPF's internal editor menu, which ignores app styles.
+    /// Right-click menu for spelling only: suggestions for the misspelled word under the cursor and
+    /// "Ignore all". No menu on correctly spelled words. Replaces WPF's internal editor menu, which
+    /// ignores app styles.
     /// </summary>
     void Task_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
@@ -447,15 +448,13 @@ public partial class MainWindow : Window
                 any = true;
             }
             if (!any) menu.Items.Add(new MenuItem { Header = "No suggestions", IsEnabled = false });
-            menu.Items.Add(new MenuItem { Header = "Ignore all", Command = EditingCommands.IgnoreSpellingError, CommandTarget = tb });
             menu.Items.Add(new Separator());
+            menu.Items.Add(new MenuItem { Header = "Ignore all", Command = EditingCommands.IgnoreSpellingError, CommandTarget = tb });
         }
-
-        menu.Items.Add(new MenuItem { Header = "Cut", Command = ApplicationCommands.Cut, CommandTarget = tb });
-        menu.Items.Add(new MenuItem { Header = "Copy", Command = ApplicationCommands.Copy, CommandTarget = tb });
-        menu.Items.Add(new MenuItem { Header = "Paste", Command = ApplicationCommands.Paste, CommandTarget = tb });
-        menu.Items.Add(new Separator());
-        menu.Items.Add(new MenuItem { Header = "Select all", Command = ApplicationCommands.SelectAll, CommandTarget = tb });
+        else
+        {
+            e.Handled = true; // nothing to fix here: no menu
+        }
     }
 
         void Blank_MouseDown(object sender, MouseButtonEventArgs e)
