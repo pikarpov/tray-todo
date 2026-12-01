@@ -613,7 +613,16 @@ public partial class MainWindow : Window
     Panel? _dragPanel;
     double _grabOffsetY;
 
-    static readonly Duration SlideDuration = TimeSpan.FromMilliseconds(150);
+    // During a drag the list is not reordered; rows only slide visually to open a gap at the drop
+    // position (no container rebuilds or layout per crossing, so fast drags stay smooth). The real
+    // move happens once, on release, when the rows are already where they belong.
+    int _dragFrom, _dragTarget;
+    double _dragHeight;
+    readonly List<(TaskItem Item, int Index, double Mid)> _dragOthers = new();
+    readonly Dictionary<TaskItem, double> _dragShift = new();       // target offset per row
+    readonly Dictionary<TaskItem, TranslateTransform> _dragOffset = new(); // its transform, eased each frame
+    const double SlideTau = 0.045; // s; time constant of the slide (about 95% there after ~135 ms)
+
     static readonly IEasingFunction Ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
 
     void Grip_MouseDown(object sender, MouseButtonEventArgs e)
@@ -625,6 +634,24 @@ public partial class MainWindow : Window
         _dragItem = item;
         _dragPanel = VisualTreeHelper.GetParent(row) as Panel;
         _grabOffsetY = e.GetPosition(row).Y;
+
+        // Original layout, which stays put for the whole drag.
+        _dragFrom = _dragTarget = Items.IndexOf(item);
+        _dragHeight = LayoutInformation.GetLayoutSlot(row).Height;
+        _dragOthers.Clear();
+        _dragShift.Clear();
+        _dragOffset.Clear();
+        for (var i = 0; i < Items.Count; i++)
+        {
+            var other = Items[i];
+            if (ReferenceEquals(other, item) || (i == Items.Count - 1 && other.IsEmpty)) continue; // "Add a task" stays last
+            if (TaskList.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement c) continue;
+            var slot = LayoutInformation.GetLayoutSlot(c);
+            _dragOthers.Add((other, i, slot.Top + slot.Height / 2));
+            var tt = new TranslateTransform();
+            c.RenderTransform = tt;
+            _dragOffset[other] = tt;
+        }
 
         // The ghost is its own layered window, positioned in screen pixels.
         var image = MakeGhostBitmap(row, out _ghostRowHeight);
@@ -732,47 +759,53 @@ public partial class MainWindow : Window
         if (yView < 24) TodayView.ScrollToVerticalOffset(TodayView.VerticalOffset - step);
         else if (yView > TodayView.ViewportHeight - 24) TodayView.ScrollToVerticalOffset(TodayView.VerticalOffset + step);
 
-        // Reorder by the ghost's center against neighbors' layout midpoints (layout slots ignore the
-        // slide animations, so rows in motion don't cause flicker).
+        // Drop position: how many other rows' (original) midpoints lie above the ghost's center.
+        // Jumps straight there however fast the pointer moves.
         var center = _dragPanel.PointFromScreen(screen).Y - _grabOffsetY + _ghostRowHeight / 2;
-        var idx = Items.IndexOf(_dragItem);
-        var last = Items.Count > 0 && Items[^1].IsEmpty ? Items.Count - 2 : Items.Count - 1; // stay above "Add a task"
-
-        if (idx < last && center > SlotMid(idx + 1)) MoveAnimated(idx, idx + 1);
-        else if (idx > 0 && center < SlotMid(idx - 1)) MoveAnimated(idx, idx - 1);
-    }
-
-    double SlotMid(int index)
-    {
-        if (TaskList.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement c) return double.NaN;
-        var slot = LayoutInformation.GetLayoutSlot(c);
-        return slot.Top + slot.Height / 2;
-    }
-
-    /// <summary>Move an item and slide the rows that shifted from their old spot to the new one.</summary>
-    void MoveAnimated(int from, int to)
-    {
-        var before = new Dictionary<TaskItem, double>();
-        foreach (var it in Items)
-            if (TaskList.ItemContainerGenerator.ContainerFromItem(it) is FrameworkElement c)
-                before[it] = LayoutInformation.GetLayoutSlot(c).Top;
-
-        Items.Move(from, to);
-        TaskList.UpdateLayout();
-
-        foreach (var it in Items)
+        var target = 0;
+        foreach (var o in _dragOthers) if (o.Mid < center) target++;
+        if (target != _dragTarget)
         {
-            if (!before.TryGetValue(it, out var oldTop)) continue;
-            if (TaskList.ItemContainerGenerator.ContainerFromItem(it) is not FrameworkElement c) continue;
-            var delta = oldTop - LayoutInformation.GetLayoutSlot(c).Top;
-            if (Math.Abs(delta) < 0.5) continue;
-
-            if (c.RenderTransform is not TranslateTransform tt || tt.IsFrozen)
-                c.RenderTransform = tt = new TranslateTransform();
-            var start = delta + tt.Y; // continue smoothly from any slide already in flight
-            tt.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(start, 0, SlideDuration) { EasingFunction = Ease });
+            _dragTarget = target;
+            ShiftRowsForGap();
         }
+        EaseRows(dt);
+    }
+
+    /// <summary>Sets each row's target offset: rows between the original and the current drop position move by one dragged-row height.</summary>
+    void ShiftRowsForGap()
+    {
+        foreach (var (item, index, _) in _dragOthers)
+            _dragShift[item] = index < _dragFrom && index >= _dragTarget ? _dragHeight
+                             : index > _dragFrom && index <= _dragTarget ? -_dragHeight
+                             : 0;
+    }
+
+    /// <summary>
+    /// Moves every row a time-scaled fraction of the way to its target offset (exponential easing).
+    /// Retargeting mid-slide never jumps the speed, and a late frame just takes a bigger step.
+    /// </summary>
+    void EaseRows(double dt)
+    {
+        if (dt <= 0) return;
+        var k = 1 - Math.Exp(-Math.Min(dt, 0.1) / SlideTau);
+        foreach (var (item, tt) in _dragOffset)
+        {
+            var target = _dragShift.TryGetValue(item, out var t) ? t : 0;
+            var y = tt.Y + (target - tt.Y) * k;
+            tt.Y = Math.Abs(target - y) < 0.25 ? target : y;
+        }
+    }
+
+    /// <summary>Applies the drop: one real move, and the visual offsets go away in the same layout pass.</summary>
+    void CommitDrop()
+    {
+        if (_dragTarget != _dragFrom) Items.Move(_dragFrom, _dragTarget);
+        foreach (var tt in _dragOffset.Values) tt.Y = 0;
+        _dragOthers.Clear();
+        _dragShift.Clear();
+        _dragOffset.Clear();
+        TaskList.UpdateLayout();
     }
 
     void TaskList_MouseUp(object sender, MouseButtonEventArgs e)
@@ -796,6 +829,7 @@ public partial class MainWindow : Window
         Mouse.OverrideCursor = null;
         CompositionTarget.Rendering -= DragFrame;
         _dragStats.Finish(RenderOptions.ProcessRenderMode.ToString());
+        CommitDrop();
 
         void Finish()
         {
