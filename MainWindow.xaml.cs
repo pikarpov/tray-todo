@@ -1,17 +1,22 @@
-using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
-using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Media;
 using System.Windows.Threading;
+using System.Windows;
+using System;
 using Forms = System.Windows.Forms;
 
 namespace TrayTodo;
@@ -500,44 +505,124 @@ public partial class MainWindow : Window
     }
 
     // ---------- drag to reorder ----------
+    //
+    // Like dragging in File Explorer: the row lifts out as a floating snapshot that follows the
+    // pointer, an empty slot marks where it will land, the other rows slide out of the way, and on
+    // release the snapshot glides into the slot.
 
     TaskItem? _dragItem;
+    Border? _ghost;
+    Panel? _dragPanel;
+    double _grabOffsetY;
+
+    static readonly Duration SlideDuration = TimeSpan.FromMilliseconds(150);
+    static readonly IEasingFunction Ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
 
     void Grip_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not TaskItem { IsEmpty: false } item) return;
+        if (TaskList.ItemContainerGenerator.ContainerFromItem(item) is not FrameworkElement row) return;
         e.Handled = true;
+
         _dragItem = item;
-        item.IsDragging = true;
+        _dragPanel = VisualTreeHelper.GetParent(row) as Panel;
+        _grabOffsetY = e.GetPosition(row).Y;
+
+        _ghost = MakeGhost(row);
+        var origin = row.TranslatePoint(new Point(0, 0), DragLayer);
+        Canvas.SetLeft(_ghost, origin.X);
+        Canvas.SetTop(_ghost, origin.Y);
+        DragLayer.Children.Add(_ghost);
+
+        item.IsDragging = true; // after the snapshot: this hides the row's content, leaving the slot
         Mouse.OverrideCursor = HandCursors.Closed ?? Cursors.Hand;
         // Capture on the list, not the grip: moving an item can regenerate its row.
         Mouse.Capture(TaskList, CaptureMode.SubTree);
     }
 
+    /// <summary>A lifted, shadowed snapshot of the row (without its delete button).</summary>
+    Border MakeGhost(FrameworkElement row)
+    {
+        var del = (row as ContentPresenter)?.ContentTemplate?.FindName("del", (ContentPresenter)row) as UIElement;
+        del?.SetCurrentValue(VisibilityProperty, Visibility.Hidden);
+        row.UpdateLayout();
+
+        var dpi = VisualTreeHelper.GetDpi(row);
+        double w = row.ActualWidth, h = row.ActualHeight;
+        var bmp = new RenderTargetBitmap(
+            Math.Max(1, (int)Math.Ceiling(w * dpi.DpiScaleX)), Math.Max(1, (int)Math.Ceiling(h * dpi.DpiScaleY)),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        // Draw through a VisualBrush so the row's offset in its parent doesn't shift the image.
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+            dc.DrawRectangle(new VisualBrush(row), null, new Rect(0, 0, w, h));
+        bmp.Render(dv);
+        del?.InvalidateProperty(VisibilityProperty); // let the hover trigger own it again
+
+        return new Border
+        {
+            Width = w,
+            Height = h,
+            CornerRadius = new CornerRadius(6),
+            Background = new ImageBrush(bmp),
+            Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Direction = 270, Opacity = 0.3 },
+        };
+    }
+
     void TaskList_MouseMove(object sender, MouseEventArgs e)
     {
-        if (_dragItem == null) return;
+        if (_dragItem == null || _ghost == null || _dragPanel == null) return;
+
+        // Ghost follows the pointer, kept inside the list area.
+        var top = e.GetPosition(DragLayer).Y - _grabOffsetY;
+        Canvas.SetTop(_ghost, Math.Clamp(top, 0, Math.Max(0, DragLayer.ActualHeight - _ghost.Height)));
 
         // Auto-scroll near the top/bottom edge of the list viewport.
         var yView = e.GetPosition(TodayView).Y;
         if (yView < 24) TodayView.ScrollToVerticalOffset(TodayView.VerticalOffset - 8);
         else if (yView > TodayView.ViewportHeight - 24) TodayView.ScrollToVerticalOffset(TodayView.VerticalOffset + 8);
 
-        var y = e.GetPosition(TaskList).Y;
+        // Reorder by the ghost's center against neighbors' layout midpoints (layout slots ignore the
+        // slide animations, so rows in motion don't cause flicker).
+        var center = e.GetPosition(_dragPanel).Y - _grabOffsetY + _ghost.Height / 2;
         var idx = Items.IndexOf(_dragItem);
         var last = Items.Count > 0 && Items[^1].IsEmpty ? Items.Count - 2 : Items.Count - 1; // stay above "Add a task"
 
-        // Swap with a neighbor once the pointer passes that neighbor's midpoint. Stable even when
-        // rows have different heights (wrapped text).
-        if (idx < last && y > RowMid(idx + 1)) Items.Move(idx, idx + 1);
-        else if (idx > 0 && y < RowMid(idx - 1)) Items.Move(idx, idx - 1);
+        if (idx < last && center > SlotMid(idx + 1)) MoveAnimated(idx, idx + 1);
+        else if (idx > 0 && center < SlotMid(idx - 1)) MoveAnimated(idx, idx - 1);
     }
 
-    double RowMid(int index)
+    double SlotMid(int index)
     {
         if (TaskList.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement c) return double.NaN;
-        var top = c.TranslatePoint(new Point(0, 0), TaskList).Y;
-        return top + c.ActualHeight / 2;
+        var slot = LayoutInformation.GetLayoutSlot(c);
+        return slot.Top + slot.Height / 2;
+    }
+
+    /// <summary>Move an item and slide the rows that shifted from their old spot to the new one.</summary>
+    void MoveAnimated(int from, int to)
+    {
+        var before = new Dictionary<TaskItem, double>();
+        foreach (var it in Items)
+            if (TaskList.ItemContainerGenerator.ContainerFromItem(it) is FrameworkElement c)
+                before[it] = LayoutInformation.GetLayoutSlot(c).Top;
+
+        Items.Move(from, to);
+        TaskList.UpdateLayout();
+
+        foreach (var it in Items)
+        {
+            if (!before.TryGetValue(it, out var oldTop)) continue;
+            if (TaskList.ItemContainerGenerator.ContainerFromItem(it) is not FrameworkElement c) continue;
+            var delta = oldTop - LayoutInformation.GetLayoutSlot(c).Top;
+            if (Math.Abs(delta) < 0.5) continue;
+
+            if (c.RenderTransform is not TranslateTransform tt || tt.IsFrozen)
+                c.RenderTransform = tt = new TranslateTransform();
+            var start = delta + tt.Y; // continue smoothly from any slide already in flight
+            tt.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(start, 0, SlideDuration) { EasingFunction = Ease });
+        }
     }
 
     void TaskList_MouseUp(object sender, MouseButtonEventArgs e)
@@ -549,15 +634,37 @@ public partial class MainWindow : Window
 
     void TaskList_LostMouseCapture(object sender, MouseEventArgs e) => EndDrag();
 
+    /// <summary>Glide the ghost into the slot, then reveal the real row.</summary>
     void EndDrag()
     {
         if (_dragItem == null) return;
-        _dragItem.IsDragging = false;
+        var item = _dragItem;
+        var ghost = _ghost;
         _dragItem = null;
+        _ghost = null;
+        _dragPanel = null;
         Mouse.OverrideCursor = null;
+
+        void Finish()
+        {
+            if (ghost != null) DragLayer.Children.Remove(ghost);
+            item.IsDragging = false;
+        }
+
+        if (ghost == null || !IsVisible ||
+            TaskList.ItemContainerGenerator.ContainerFromItem(item) is not FrameworkElement row)
+        {
+            Finish();
+            return;
+        }
+
+        var target = row.TranslatePoint(new Point(0, 0), DragLayer).Y;
+        var glide = new DoubleAnimation(target, TimeSpan.FromMilliseconds(120)) { EasingFunction = Ease };
+        glide.Completed += (_, _) => Finish();
+        ghost.BeginAnimation(Canvas.TopProperty, glide);
     }
 
-        void Blank_MouseDown(object sender, MouseButtonEventArgs e)
+    void Blank_MouseDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
         EnsureTrailingEmpty(); // clicking below the list starts a new task
