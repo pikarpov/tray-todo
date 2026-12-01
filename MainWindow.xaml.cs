@@ -217,6 +217,14 @@ public partial class MainWindow : Window
     void EnsureTrailingEmpty()
     {
         if (Items.Count == 0 || !Items[^1].IsEmpty) Items.Add(new TaskItem());
+
+        // Typing on the blank line spawns a new blank below it; clearing that text again would
+        // leave two blanks stacked at the bottom. Collapse them, keeping the one being edited.
+        while (Items.Count >= 2 && Items[^1].IsEmpty && Items[^2].IsEmpty)
+        {
+            var focused = (Keyboard.FocusedElement as FrameworkElement)?.DataContext;
+            Items.RemoveAt(ReferenceEquals(focused, Items[^1]) ? Items.Count - 2 : Items.Count - 1);
+        }
     }
 
     void PruneEmpty()
