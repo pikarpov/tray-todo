@@ -43,9 +43,12 @@ public partial class App : Application
             return;
         }
 
-        if (e.Args.Length == 2 && e.Args[0] == "--mem-report")
+        if (e.Args.Length >= 2 && e.Args[0] == "--mem-report")
         {
-            MemReport.Run(e.Args[1]); // shuts down when done
+            // Optional: [trimAfter [reportAfter]] seconds and "background"; see MemReport.
+            var nums = e.Args.Skip(2).Select(a => int.TryParse(a, out var v) ? v : -1).Where(v => v >= 0).ToArray();
+            MemReport.Run(e.Args[1], nums.Length > 0 ? nums[0] : 0, nums.Length > 1 ? nums[1] : 2,
+                background: e.Args.Contains("background", StringComparer.OrdinalIgnoreCase)); // shuts down when done
             return;
         }
 

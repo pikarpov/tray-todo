@@ -38,9 +38,11 @@ static class Bench
             var store = new TaskStore(tmp) { ReadOnly = true };
             store.Load();
             var win = new MainWindow(store) { Left = -20000, Top = -20000, ShowActivated = false };
+            var first = Stopwatch.StartNew();
             win.Show();
             win.ShowToday();
             await Idle();
+            lines.AppendLine($"first show: {first.Elapsed.TotalMilliseconds:N0} ms (process start to here {(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds:N0} ms)");
 
             // 0. Slide animation pacing: all today rows slide at once (like making room during a
             //    drag); count distinct frames and the longest gap between them.
