@@ -94,6 +94,7 @@
                            AutomationProperties.HelpText="Ctrl+Enter marks it done. Alt+Up or Alt+Down moves it."
                            ContextMenu="{StaticResource SpellMenu}"
                            ContextMenuOpening="Task_ContextMenuOpening"/>
+                  <local:LinkUnderlines Grid.Column="2" Box="{Binding ElementName=text}"/>
                   <local:DecorativeText x:Name="placeholder" Grid.Column="2" Text="Add a task"
                              Foreground="{DynamicResource FgMuted}" Margin="2,7,0,0" VerticalAlignment="Top"
                              IsHitTestVisible="False" Visibility="Collapsed"/>

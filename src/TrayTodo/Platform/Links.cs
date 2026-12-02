@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
 namespace TrayTodo;
@@ -12,15 +13,28 @@ static partial class Links
     /// <summary>The link covering character <paramref name="index"/> of <paramref name="text"/>, ready to open (http/https only); null if there is none.</summary>
     public static string? At(string text, int index)
     {
-        if (index < 0 || index >= text.Length || !MayContain(text)) return null;
+        if (index < 0 || index >= text.Length) return null;
+        foreach (var (start, length) in Ranges(text))
+            if (index >= start && index < start + length)
+            {
+                var link = text.Substring(start, length);
+                return link.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + link : link;
+            }
+        return null;
+    }
+
+    /// <summary>Where the links are in <paramref name="text"/> (start, length).</summary>
+    public static List<(int Start, int Length)> Ranges(string text)
+    {
+        var ranges = new List<(int, int)>();
+        if (!MayContain(text)) return ranges;
         foreach (Match m in Candidates().Matches(text))
         {
             var link = TrimEnd(m.Value);
             if (link.EndsWith("://", StringComparison.Ordinal) || link.Equals("www.", StringComparison.OrdinalIgnoreCase)) continue;
-            if (index >= m.Index && index < m.Index + link.Length)
-                return link.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + link : link;
+            ranges.Add((m.Index, link.Length));
         }
-        return null;
+        return ranges;
     }
 
     /// <summary>Cheap check before any regex work.</summary>

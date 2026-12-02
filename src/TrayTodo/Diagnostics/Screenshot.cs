@@ -36,6 +36,12 @@ static class Screenshot
         RenderOne(Path.Combine(dir, "carried-light.png"), light: true, accent: 0x005FB8, carried: true);
         RenderOne(Path.Combine(dir, "undo-dark.png"), light: false, accent: 0x60CDFF,
             setup: w => w.RemoveTask(w.TodayTasks[2]));
+        foreach (var (light, accent, name) in new[] { (false, 0x60CDFFu, "dark"), (true, 0x005FB8u, "light") })
+            RenderOne(Path.Combine(dir, $"links-{name}.png"), light, accent, setup: w =>
+            {
+                w.TodayTasks[1].Text = "Read https://example.com/post later";
+                w.TodayTasks[3].Text = "Notes at www.example.org/meeting-notes/2026/december-planning-session";
+            });
         RenderOne(Path.Combine(dir, "text150-dark.png"), light: false, accent: 0x60CDFF, carried: true, textScale: 1.5);
         // Windows 11's "Night sky" and "Desert" contrast themes.
         RenderOne(Path.Combine(dir, "contrast-nightsky.png"), light: false, accent: 0, carried: true,
