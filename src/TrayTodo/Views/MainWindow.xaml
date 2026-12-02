@@ -5,7 +5,7 @@
         Title="Tray Todo" Width="360" Height="480"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Fg}"
-        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="{DynamicResource FontBody}"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         PreviewKeyDown="Window_PreviewKeyDown">
   <Window.Resources>
@@ -21,20 +21,20 @@
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <!-- Header -->
-    <Grid Margin="18,14,10,8">
+    <!-- Header. While pinned, dragging it moves the popup. -->
+    <Grid x:Name="Header" Margin="18,14,10,8" Background="Transparent" MouseLeftButtonDown="Header_MouseDown">
       <StackPanel VerticalAlignment="Center">
-        <TextBlock x:Name="TitleText" Text="Today" FontSize="20" FontWeight="SemiBold"
+        <TextBlock x:Name="TitleText" Text="Today" FontSize="{DynamicResource FontTitle}" FontWeight="SemiBold"
                    FontFamily="Segoe UI Variable Display, Segoe UI"/>
-        <TextBlock x:Name="SubText" FontSize="12" Foreground="{DynamicResource FgMuted}" Margin="0,1,0,0"/>
+        <TextBlock x:Name="SubText" FontSize="{DynamicResource FontSmall}" Foreground="{DynamicResource FgMuted}" Margin="0,1,0,0"/>
       </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
         <Button x:Name="PinButton" Style="{StaticResource IconButton}" Content="&#xE718;"
-                ToolTip="Keep open on top" Click="Pin_Click"/>
+                ToolTip="Keep open on top" AutomationProperties.Name="Keep open on top" Click="Pin_Click"/>
         <Button x:Name="HistoryButton" Style="{StaticResource IconButton}" Content="&#xE81C;"
-                ToolTip="History" Click="History_Click"/>
+                ToolTip="History" AutomationProperties.Name="History" Click="History_Click"/>
         <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;"
-                ToolTip="Back to today" Click="Back_Click" Visibility="Collapsed"/>
+                ToolTip="Back to today" AutomationProperties.Name="Back to today" Click="Back_Click" Visibility="Collapsed"/>
       </StackPanel>
     </Grid>
 
@@ -43,6 +43,7 @@
                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <DockPanel MinHeight="{Binding ViewportHeight, ElementName=TodayView}">
         <ItemsControl x:Name="TaskList" DockPanel.Dock="Top" Margin="2,0,6,0" Focusable="False"
+                      AutomationProperties.Name="Today's tasks"
                       MouseMove="TaskList_MouseMove" MouseLeftButtonUp="TaskList_MouseUp"
                       PreviewMouseWheel="TaskList_PreviewMouseWheel"
                       LostMouseCapture="TaskList_LostMouseCapture">
@@ -60,7 +61,7 @@
                   <Border x:Name="grip" Background="Transparent" Cursor="{DynamicResource GrabCursor}" Visibility="Hidden"
                           ToolTip="Drag to reorder" MouseEnter="Grip_MouseEnter" MouseLeftButtonDown="Grip_MouseDown">
                     <Path Fill="{DynamicResource FgMuted}" HorizontalAlignment="Center" VerticalAlignment="Top"
-                          Margin="0,11,0,0">
+                          Margin="{DynamicResource GlyphMargin}">
                       <Path.Data>
                         <GeometryGroup>
                           <EllipseGeometry Center="1.5,1.5" RadiusX="1.3" RadiusY="1.3"/>
@@ -74,29 +75,37 @@
                     </Path>
                   </Border>
                   <CheckBox x:Name="check" Grid.Column="1" Style="{StaticResource TaskCheck}" IsChecked="{Binding Done}"
-                            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"/>
-                  <TextBlock x:Name="plus" Grid.Column="1" Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                            AutomationProperties.Name="{Binding Text}"
+                            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="{DynamicResource CheckMargin}"/>
+                  <local:DecorativeText x:Name="plus" Grid.Column="1" Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                              FontSize="12" Foreground="{DynamicResource FgMuted}" Visibility="Collapsed"
-                             HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,11,0,0"
+                             HorizontalAlignment="Center" VerticalAlignment="Top" Margin="{DynamicResource GlyphMargin}"
                              IsHitTestVisible="False"/>
                   <TextBox x:Name="text" Grid.Column="2" Style="{StaticResource TaskText}"
                            Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
                            Language="{Binding Text, Converter={StaticResource TextLanguage}, ConverterCulture=en-US}"
                            PreviewKeyDown="Task_PreviewKeyDown"
+                           GotKeyboardFocus="Task_GotKeyboardFocus"
+                           PreviewMouseLeftButtonDown="Task_PreviewMouseLeftButtonDown"
+                           MouseMove="Task_MouseMove" MouseLeave="Task_MouseLeave"
+                           AutomationProperties.Name="Task"
+                           AutomationProperties.HelpText="Ctrl+Enter marks it done. Alt+Up or Alt+Down moves it."
                            ContextMenu="{StaticResource SpellMenu}"
                            ContextMenuOpening="Task_ContextMenuOpening"/>
-                  <TextBlock x:Name="placeholder" Grid.Column="2" Text="Add a task"
+                  <local:DecorativeText x:Name="placeholder" Grid.Column="2" Text="Add a task"
                              Foreground="{DynamicResource FgMuted}" Margin="2,7,0,0" VerticalAlignment="Top"
                              IsHitTestVisible="False" Visibility="Collapsed"/>
                   <Button x:Name="del" Grid.Column="3" Style="{StaticResource IconButton}"
                           Width="24" Height="24" FontSize="10" Content="&#xE711;" ToolTip="Delete"
-                          VerticalAlignment="Top" Margin="0,5,0,0" Visibility="Hidden" Click="Delete_Click"/>
+                          AutomationProperties.Name="Delete task"
+                          VerticalAlignment="Top" Margin="{DynamicResource DelMargin}" Visibility="Hidden" Click="Delete_Click"/>
                 </Grid>
               </Border>
               <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Done}" Value="True">
                   <Setter TargetName="text" Property="TextDecorations" Value="Strikethrough"/>
                   <Setter TargetName="text" Property="Foreground" Value="{DynamicResource FgDone}"/>
+                  <Setter TargetName="text" Property="AutomationProperties.Name" Value="Done task"/>
                 </DataTrigger>
                 <Trigger SourceName="row" Property="IsMouseOver" Value="True">
                   <Setter TargetName="row" Property="Background" Value="{DynamicResource RowHover}"/>
@@ -120,6 +129,7 @@
                   <Setter TargetName="placeholder" Property="Visibility" Value="Visible"/>
                   <Setter TargetName="del" Property="Visibility" Value="Hidden"/>
                   <Setter TargetName="grip" Property="Visibility" Value="Hidden"/>
+                  <Setter TargetName="text" Property="AutomationProperties.Name" Value="Add a task"/>
                 </DataTrigger>
               </DataTemplate.Triggers>
             </DataTemplate>
@@ -134,7 +144,7 @@
     <Grid x:Name="HistoryView" Grid.Row="1" Visibility="Collapsed">
       <TextBlock x:Name="HistoryEmpty" Text="Nothing completed on earlier days yet."
                  Foreground="{DynamicResource FgMuted}" Margin="20,8" TextWrapping="Wrap"/>
-      <ItemsControl x:Name="HistoryList" Focusable="False"
+      <ItemsControl x:Name="HistoryList" Focusable="False" AutomationProperties.Name="Completed tasks"
                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                     VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True">
         <ItemsControl.Template>
@@ -152,7 +162,7 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.Resources>
           <DataTemplate DataType="{x:Type local:HistoryHeader}">
-            <TextBlock x:Name="label" Text="{Binding Label}" FontSize="12" FontWeight="SemiBold"
+            <TextBlock x:Name="label" Text="{Binding Label}" FontSize="{DynamicResource FontSmall}" FontWeight="SemiBold"
                        Foreground="{DynamicResource FgMuted}" Margin="16,14,0,2"/>
             <DataTemplate.Triggers>
               <DataTrigger Binding="{Binding First}" Value="True">
@@ -169,7 +179,9 @@
               </Grid.ColumnDefinitions>
               <CheckBox Grid.Column="1" Style="{StaticResource TaskCheck}" IsChecked="{Binding Item.Done, Mode=OneWay}"
                         ToolTip="Uncheck to move back to today" Click="HistoryCheck_Click"
-                        HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"/>
+                        AutomationProperties.Name="{Binding Item.Text}"
+                        AutomationProperties.HelpText="Uncheck to move back to today"
+                        HorizontalAlignment="Center" VerticalAlignment="Top" Margin="{DynamicResource CheckMargin}"/>
               <TextBlock Grid.Column="2" Text="{Binding Item.Text}" TextWrapping="Wrap"
                          TextDecorations="Strikethrough" Foreground="{DynamicResource FgDone}"
                          Margin="2,7,8,7"/>
@@ -191,8 +203,9 @@
           </LinearGradientBrush>
         </Border.OpacityMask>
       </Border>
-      <Button Style="{StaticResource IconButton}" Content="&#xE70E;" Width="32" Height="20" FontSize="11"
+      <local:HintButton Style="{StaticResource IconButton}" Content="&#xE70E;" Width="32" Height="20" FontSize="11"
               HorizontalAlignment="Center" VerticalAlignment="Top" ToolTip="More tasks above"
+              AutomationProperties.Name="More tasks above"
               Click="MoreAbove_Click"/>
     </Grid>
     <Grid x:Name="MoreBelow" Grid.Row="1" VerticalAlignment="Bottom" Height="44" Opacity="0" IsHitTestVisible="False">
@@ -205,15 +218,25 @@
           </LinearGradientBrush>
         </Border.OpacityMask>
       </Border>
-      <Button Style="{StaticResource IconButton}" Content="&#xE70D;" Width="32" Height="20" FontSize="11"
+      <local:HintButton Style="{StaticResource IconButton}" Content="&#xE70D;" Width="32" Height="20" FontSize="11"
               HorizontalAlignment="Center" VerticalAlignment="Bottom" ToolTip="More tasks below"
+              AutomationProperties.Name="More tasks below"
               Click="MoreBelow_Click"/>
     </Grid>
 
 
-    <!-- Footer -->
+    <!-- Footer; after a delete it briefly offers Undo instead -->
     <Border Grid.Row="2" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="18,8,18,10">
-      <TextBlock x:Name="FooterText" FontSize="12" Foreground="{DynamicResource FgMuted}"/>
+      <Grid>
+        <TextBlock x:Name="FooterText" FontSize="{DynamicResource FontSmall}" Foreground="{DynamicResource FgMuted}"/>
+        <DockPanel x:Name="UndoBar" Visibility="Collapsed">
+          <Button x:Name="UndoButton" DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="Undo"
+                  ToolTip="Undo (Ctrl+Z)" Margin="8,-3,-8,-3" Click="Undo_Click"/>
+          <TextBlock x:Name="UndoText" FontSize="{DynamicResource FontSmall}" Foreground="{DynamicResource Fg}"
+                     TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                     AutomationProperties.LiveSetting="Polite"/>
+        </DockPanel>
+      </Grid>
     </Border>
   </Grid>
 </Window>

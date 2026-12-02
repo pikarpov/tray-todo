@@ -1,4 +1,7 @@
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -36,6 +39,8 @@ public partial class MainWindow : Window
 
     ObservableCollection<TaskItem> Items => _store.TodayItems;
 
+    internal IReadOnlyList<TaskItem> TodayTasks => Items;
+
     public MainWindow(TaskStore store)
     {
         InitializeComponent();
@@ -72,7 +77,12 @@ public partial class MainWindow : Window
         {
             if (!Pinned) HidePopup(); // a pinned popup stays open, on top, while you work elsewhere
         };
-        DpiChanged += (_, _) => Dispatcher.InvokeAsync(Reposition);
+        // Back to its corner for the new scale, unless moved by hand (while pinned) onto another monitor.
+        DpiChanged += (_, _) => Dispatcher.InvokeAsync(() => { if (!_moved) Reposition(); });
+
+        _undoTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        _undoTimer.Tick += (_, _) => ClearUndo();
+        FitToTextSize();
     }
 
     // ---------- show / hide ----------
@@ -82,6 +92,7 @@ public partial class MainWindow : Window
         _trimTimer.Stop();
         // Cheap registry read; catches theme/accent changes even if the change notification was missed.
         if (Theme.Apply()) Native.ApplyFrameTheme(this);
+        if (TextSize.Apply()) FitToTextSize();
 
         if (!_dirty && _store.ChangedOnDisk()) _store.Load(); // picked up a hand edit of tasks.md
         _store.Rollover();
@@ -89,6 +100,7 @@ public partial class MainWindow : Window
         ShowToday();
 
         _monitor = Native.MonitorAtCursor();
+        _moved = false; // a popup moved while pinned opens in its corner again
         Reposition();
         Show();
         Activate();
@@ -105,6 +117,7 @@ public partial class MainWindow : Window
             EndDrag();       // a drag in progress still lands where it was dropped,
             DisposeOverlay(); // but without the glide
             _hintCache.Clear(); // drag-only images: don't keep them while idle
+            ClearUndo();
             DragGhost.Trim();   // but one ghost shadow (~130 KB): the next grab is then as cheap as the last
             PruneEmpty();
             SaveNow();
@@ -132,13 +145,17 @@ public partial class MainWindow : Window
         base.OnClosed(e);
     }
 
+    internal const double PopupWidth = 360;  // DIPs, at 100% text size
+    internal const double PopupHeight = 480; // DIPs, at 100% text size, when the screen has room
+
+    /// <summary>The popup's height (DIPs) for <paramref name="availablePx"/> device pixels of room: <paramref name="max"/> if it fits, else all the room there is (but never uselessly small).</summary>
+    internal static double FitHeight(int availablePx, double scale, double max = PopupHeight) =>
+        Math.Clamp(Math.Floor(availablePx / scale), 200, max);
+
+    /// <summary>Larger Windows text makes the popup larger too (by half as much), so tasks still fit.</summary>
+    internal void FitToTextSize() => Width = Math.Round(PopupWidth * TextSize.PopupScale);
+
     /// <summary>Anchor to the corner next to the notification area, like the built-in flyouts.</summary>
-    internal const double PopupHeight = 480; // DIPs, when the screen has room
-
-    /// <summary>The popup's height (DIPs) for <paramref name="availablePx"/> device pixels of room: the full height if it fits, else all the room there is (but never uselessly small).</summary>
-    internal static double FitHeight(int availablePx, double scale) =>
-        Math.Clamp(Math.Floor(availablePx / scale), 200, PopupHeight);
-
     void Reposition()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
@@ -149,7 +166,7 @@ public partial class MainWindow : Window
         var m = (int)Math.Round(12 * dpi.DpiScaleX);
 
         // On a short screen (small, or scaled up a lot) shrink to fit above the taskbar; the list scrolls.
-        var height = FitHeight(work.Bottom - work.Top - 2 * m, dpi.DpiScaleY);
+        var height = FitHeight(work.Bottom - work.Top - 2 * m, dpi.DpiScaleY, Math.Round(PopupHeight * TextSize.PopupScale));
         if (Math.Abs(Height - height) > 0.5)
         {
             Height = height;
@@ -442,6 +459,19 @@ public partial class MainWindow : Window
             e.Handled = true;
             HidePopup();
         }
+        // While "Deleted … Undo" shows, Ctrl+Z brings the task back (rather than undoing typing).
+        else if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control && _deleted.Count > 0 && !_historyMode)
+        {
+            e.Handled = true;
+            Undo();
+        }
+        else if (e.Key is Key.LeftCtrl or Key.RightCtrl) RefreshLinkHover();
+    }
+
+    protected override void OnPreviewKeyUp(KeyEventArgs e)
+    {
+        base.OnPreviewKeyUp(e);
+        if (e.Key is Key.LeftCtrl or Key.RightCtrl) RefreshLinkHover();
     }
 
     void Task_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -501,7 +531,7 @@ public partial class MainWindow : Window
                 {
                     e.Handled = true;
                     var prev = Items[idx - 1];
-                    Items.RemoveAt(idx);
+                    RemoveTask(item);
                     EnsureTrailingEmpty();
                     FocusItem(prev, -1);
                 }
@@ -518,7 +548,7 @@ public partial class MainWindow : Window
                 {
                     e.Handled = true;
                     var next = Items[idx + 1];
-                    Items.RemoveAt(idx);
+                    RemoveTask(item);
                     FocusItem(next, 0);
                 }
                 break;
@@ -908,8 +938,122 @@ public partial class MainWindow : Window
     void Delete_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not TaskItem item) return;
-        Items.Remove(item);
+        RemoveTask(item);
         EnsureTrailingEmpty();
+    }
+
+    // ---------- undo delete ----------
+    //
+    // Deleting a task (its x, or clearing its text and removing the line) shows "Deleted ... Undo"
+    // in the footer for a few seconds; Undo or Ctrl+Z puts it back where it was. Several deletes in a
+    // row come back one by one. Gone once the bar goes or the popup closes.
+
+    readonly Stack<(TaskItem Item, int Index, string Text)> _deleted = new();
+    readonly DispatcherTimer _undoTimer;
+    (TaskItem? Item, string Text) _editStart; // the focused task and its text when focus arrived
+
+    void Task_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: TaskItem item }) _editStart = (item, item.Text);
+    }
+
+    /// <summary>Removes a task, offering Undo if it had text (or had text when you started editing it and cleared it).</summary>
+    internal void RemoveTask(TaskItem item)
+    {
+        var index = Items.IndexOf(item);
+        if (index < 0) return;
+        var text = !item.IsEmpty ? item.Text
+                 : ReferenceEquals(_editStart.Item, item) ? _editStart.Text : "";
+        Items.RemoveAt(index);
+        if (string.IsNullOrWhiteSpace(text)) return;
+        _deleted.Push((item, index, text));
+        ShowUndo();
+    }
+
+    void ShowUndo()
+    {
+        var (_, _, text) = _deleted.Peek();
+        UndoText.Text = $"Deleted \u201c{text.Trim()}\u201d";
+        FooterText.Visibility = Visibility.Hidden;
+        UndoBar.Visibility = Visibility.Visible;
+        _undoTimer.Stop();
+        _undoTimer.Start();
+        // Screen readers announce the change (the text is a polite live region).
+        UIElementAutomationPeer.FromElement(UndoText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    void ClearUndo()
+    {
+        _undoTimer.Stop();
+        _deleted.Clear();
+        UndoBar.Visibility = Visibility.Collapsed;
+        FooterText.Visibility = Visibility.Visible;
+    }
+
+    void Undo_Click(object sender, RoutedEventArgs e) => Undo();
+
+    /// <summary>Puts the last deleted task back where it was and focuses it.</summary>
+    internal void Undo()
+    {
+        if (_deleted.Count == 0) return;
+        var (item, index, text) = _deleted.Pop();
+        item.Text = text;
+        Items.Insert(Math.Min(index, EndInsertIndex()), item);
+        EnsureTrailingEmpty();
+        FocusItem(item, -1);
+        if (_deleted.Count > 0) ShowUndo(); else ClearUndo();
+    }
+
+    // ---------- links ----------
+    //
+    // Ctrl+click on a web address in a task opens it in the browser; a plain click still edits.
+    // Hovering one with Ctrl held shows the hand cursor; hovering one at all shows how to open it.
+
+    TextBox? _linkBox; // the task the pointer is over, if its text has a link
+
+    void Task_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control || sender is not TextBox tb) return;
+        if (LinkAt(tb, e.GetPosition(tb)) is not { } link) return;
+        e.Handled = true;
+        try { Process.Start(new ProcessStartInfo(link) { UseShellExecute = true }); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
+
+    void Task_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (sender is not TextBox tb) return;
+        if (!Links.MayContain(tb.Text)) { if (_linkBox == tb) Task_MouseLeave(tb, e); return; }
+        _linkBox = tb;
+        UpdateLinkHover(tb, e.GetPosition(tb));
+    }
+
+    void Task_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (sender is not TextBox tb) return;
+        tb.ClearValue(CursorProperty);
+        tb.ClearValue(ToolTipProperty);
+        if (_linkBox == tb) _linkBox = null;
+    }
+
+    void RefreshLinkHover()
+    {
+        if (_linkBox is { IsMouseOver: true } tb) UpdateLinkHover(tb, Mouse.GetPosition(tb));
+    }
+
+    void UpdateLinkHover(TextBox tb, Point at)
+    {
+        var over = LinkAt(tb, at) != null;
+        if (over && Keyboard.Modifiers == ModifierKeys.Control) tb.Cursor = Cursors.Hand;
+        else tb.ClearValue(CursorProperty);
+        if (over) { if (tb.ToolTip == null) tb.ToolTip = "Ctrl+click to open link"; }
+        else tb.ClearValue(ToolTipProperty);
+    }
+
+    static string? LinkAt(TextBox tb, Point at)
+    {
+        if (!Links.MayContain(tb.Text)) return null;
+        return Links.At(tb.Text, tb.GetCharacterIndexFromPoint(at, snapToText: false));
     }
 
     // ---------- pin ----------
@@ -922,9 +1066,26 @@ public partial class MainWindow : Window
     internal void SetPinned(bool pinned)
     {
         Pinned = pinned;
-        PinButton.ToolTip = pinned ? "Unpin (close when clicking elsewhere)" : "Keep open on top";
+        PinButton.ToolTip = pinned ? "Unpin (close when clicking elsewhere). While pinned, drag the title to move it." : "Keep open on top";
+        AutomationProperties.SetName(PinButton, pinned ? "Unpin" : "Keep open on top");
         if (pinned) PinButton.SetResourceReference(ForegroundProperty, "Accent");
         else PinButton.ClearValue(ForegroundProperty);
+        if (!pinned && _moved && IsVisible)
+        {
+            _moved = false; // back to its corner
+            Reposition();
+        }
+    }
+
+    bool _moved; // dragged away from its corner while pinned
+
+    /// <summary>While pinned, the header moves the popup (anywhere, any monitor). Unpinning or reopening puts it back in its corner.</summary>
+    void Header_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!Pinned || e.ButtonState != MouseButtonState.Pressed) return;
+        e.Handled = true;
+        _moved = true;
+        DragMove(); // returns when the button is released
     }
 
     void History_Click(object sender, RoutedEventArgs e)

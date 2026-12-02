@@ -32,6 +32,14 @@ static class Screenshot
         // 1280x720 at 150%: 448 DIPs above a 48 px taskbar, so the popup shrinks to fit.
         RenderOne(Path.Combine(dir, "short-dark.png"), light: false, accent: 0x60CDFF, many: true,
             height: MainWindow.FitHeight(720 - 72 - 2 * 18, 1.5));
+        RenderOne(Path.Combine(dir, "undo-dark.png"), light: false, accent: 0x60CDFF,
+            setup: w => w.RemoveTask(w.TodayTasks[2]));
+        RenderOne(Path.Combine(dir, "text150-dark.png"), light: false, accent: 0x60CDFF, longTask: true, textScale: 1.5);
+        // Windows 11's "Night sky" and "Desert" contrast themes.
+        RenderOne(Path.Combine(dir, "contrast-nightsky.png"), light: false, accent: 0, longTask: true,
+            contrast: new Theme.Contrast(0x000000, 0xFFFFFF, 0x8EE3F0, 0x263B50, 0xA6A6A6), setup: w => w.SetPinned(true));
+        RenderOne(Path.Combine(dir, "contrast-desert.png"), light: true, accent: 0, longTask: true,
+            contrast: new Theme.Contrast(0xFFFAEF, 0x3D3D3D, 0x903909, 0xFFF5E3, 0x6D6D6D), setup: w => w.SetPinned(true));
         foreach (var closed in new[] { false, true })
         {
             var png = new PngBitmapEncoder();
@@ -41,9 +49,12 @@ static class Screenshot
         }
     }
 
-    static void RenderOne(string path, bool light, uint accent, bool history = false, bool many = false, double scrollTo = 0, bool pinned = false, double? height = null)
+    static void RenderOne(string path, bool light, uint accent, bool history = false, bool many = false, double scrollTo = 0,
+        bool pinned = false, double? height = null, bool longTask = false, double textScale = 1, Theme.Contrast? contrast = null,
+        Action<MainWindow>? setup = null)
     {
-        Theme.Apply(light, accent);
+        Theme.Apply(light, accent, contrast);
+        TextSize.Apply(textScale);
 
         TaskStore store;
         string? tmp = null;
@@ -73,13 +84,19 @@ static class Screenshot
             store.TodayItems.Add(new TaskItem { Text = "Item 5" });
             if (many)
                 for (var i = 6; i <= 14; i++) store.TodayItems.Add(new TaskItem { Text = $"Item {i}" });
+            if (longTask)
+            {
+                store.TodayItems[4].Text = "A longer task that wraps onto a second line";
+            }
         }
 
         var win = new MainWindow(store);
         if (pinned) win.SetPinned(true);
-        if (height is { } fit) win.Height = fit;
+        win.FitToTextSize();
+        win.Height = height ?? Math.Round(MainWindow.PopupHeight * TextSize.PopupScale);
         if (tmp != null) File.Delete(tmp);
         if (history) win.ShowHistory(); else win.ShowToday();
+        setup?.Invoke(win);
         var content = (UIElement)win.Content;
         win.Content = null;
 
@@ -132,5 +149,6 @@ static class Screenshot
 
         win.AllowClose = true;
         win.Close();
+        TextSize.Apply(1);
     }
 }

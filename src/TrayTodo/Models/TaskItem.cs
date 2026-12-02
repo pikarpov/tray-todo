@@ -47,6 +47,9 @@ public sealed class TaskItem : INotifyPropertyChanged
         }
     }
 
+    /// <summary>What a screen reader announces for the row.</summary>
+    public override string ToString() => IsEmpty ? "Add a task" : Done ? Text + ", done" : Text;
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     void Raise([CallerMemberName] string? name = null) =>

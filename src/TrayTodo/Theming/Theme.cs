@@ -23,7 +23,7 @@ static class Theme
         ["Bg"] = 0x202020, ["RowHover"] = 0x2D2D2D, ["Pressed"] = 0x383838, ["Divider"] = 0x2E2E2E,
         ["Fg"] = 0xF3F3F3, ["FgMuted"] = 0x9E9E9E, ["FgDone"] = 0x7A7A7A, ["Outline"] = 0x8A8A8A,
         ["Thumb"] = 0x4A4A4A, ["TipBg"] = 0x2B2B2B, ["TipBorder"] = 0x3A3A3A, ["Frame"] = 0x3A3A3A,
-        ["MenuHover"] = 0x3A3A3A,
+        ["MenuHover"] = 0x3A3A3A, ["MenuHoverFg"] = 0xF3F3F3, ["ButtonHover"] = 0x2D2D2D, ["ButtonHoverFg"] = 0xF3F3F3,
     };
 
     static readonly Dictionary<string, uint> Light = new()
@@ -31,41 +31,86 @@ static class Theme
         ["Bg"] = 0xF9F9F9, ["RowHover"] = 0xEDEDED, ["Pressed"] = 0xE3E3E3, ["Divider"] = 0xE5E5E5,
         ["Fg"] = 0x1B1B1B, ["FgMuted"] = 0x606060, ["FgDone"] = 0x9A9A9A, ["Outline"] = 0x858585,
         ["Thumb"] = 0xC2C2C2, ["TipBg"] = 0xF9F9F9, ["TipBorder"] = 0xD5D5D5, ["Frame"] = 0xD5D5D5,
-        ["MenuHover"] = 0xEAEAEA,
+        ["MenuHover"] = 0xEAEAEA, ["MenuHoverFg"] = 0x1B1B1B, ["ButtonHover"] = 0xEDEDED, ["ButtonHoverFg"] = 0x1B1B1B,
     };
 
+    /// <summary>The system colors a high-contrast theme defines, 0xRRGGBB.</summary>
+    public readonly record struct Contrast(uint Window, uint WindowText, uint Highlight, uint HighlightText, uint GrayText);
+
+    /// <summary>A Windows high-contrast theme's colors (COLOR_WINDOW, COLOR_WINDOWTEXT, ...).</summary>
+    static Contrast SystemContrast() => new(
+        Native.SysColor(5), Native.SysColor(8), Native.SysColor(13), Native.SysColor(14), Native.SysColor(17));
+
+    /// <summary>
+    /// High contrast: only the theme's own colors, the way Windows apps use them: text on the
+    /// window color, hovered and selected things in the highlight colors, borders in the text color.
+    /// </summary>
+    static Dictionary<string, uint> ContrastPalette(Contrast c) => new()
+    {
+        ["Bg"] = c.Window, ["RowHover"] = c.Window, ["Pressed"] = c.Highlight, ["Divider"] = c.WindowText,
+        ["Fg"] = c.WindowText, ["FgMuted"] = c.WindowText, ["FgDone"] = c.GrayText, ["Outline"] = c.WindowText,
+        ["Thumb"] = c.WindowText, ["TipBg"] = c.Window, ["TipBorder"] = c.WindowText, ["Frame"] = c.WindowText,
+        ["MenuHover"] = c.Highlight, ["MenuHoverFg"] = c.HighlightText, ["ButtonHover"] = c.Highlight, ["ButtonHoverFg"] = c.HighlightText,
+        ["Accent"] = c.Highlight, ["OnAccent"] = c.HighlightText,
+    };
+
+    /// <summary>The window background is light (light mode, or a light high-contrast theme).</summary>
     public static bool IsLight { get; private set; }
 
+    public static bool IsHighContrast { get; private set; }
+
     /// <summary>Accent fill for checked boxes (0xRRGGBB), already adjusted for light/dark.</summary>
-    public static uint AccentFill { get; private set; } = 0x60CDFF;
+    public static uint AccentFill => Get("Accent");
 
-    public static uint OnAccent => Luminance(AccentFill) > 0.5 ? 0x000000u : 0xFFFFFFu;
+    static Dictionary<string, uint> _current = new(Dark) { ["Accent"] = 0x60CDFF, ["OnAccent"] = 0x000000 };
 
-    public static uint Get(string key) => (IsLight ? Light : Dark)[key];
+    public static uint Get(string name) => _current[name];
 
     static bool _applied;
 
     /// <summary>
-    /// Reads the Windows mode and accent and swaps the app's brushes, but only if they changed:
-    /// every brush swap makes WPF re-resolve DynamicResource references across the whole UI.
-    /// Returns true when the colors changed.
+    /// Reads the Windows mode, accent and contrast theme and swaps the app's brushes, but only if
+    /// they changed: every brush swap makes WPF re-resolve DynamicResource references across the
+    /// whole UI. Returns true when the colors changed.
     /// </summary>
     /// <param name="forceLight">Override the Windows mode (screenshots).</param>
     /// <param name="accent">Override the accent fill, 0xRRGGBB (screenshots).</param>
-    public static bool Apply(bool? forceLight = null, uint? accent = null)
+    /// <param name="contrast">Override with a high-contrast theme (screenshots).</param>
+    public static bool Apply(bool? forceLight = null, uint? accent = null, Contrast? contrast = null)
     {
-        var light = forceLight ?? ReadDword(PersonalizeKey, "SystemUsesLightTheme") == 1;
-        var fill = accent ?? ReadAccent(light);
-        if (_applied && light == IsLight && fill == AccentFill) return false;
+        Dictionary<string, uint> colors;
+        bool light, hc = contrast != null || (forceLight == null && Native.HighContrastOn());
+        if (hc)
+        {
+            var c = contrast ?? SystemContrast();
+            colors = ContrastPalette(c);
+            light = Luminance(c.Window) > 0.5;
+        }
+        else
+        {
+            light = forceLight ?? ReadDword(PersonalizeKey, "SystemUsesLightTheme") == 1;
+            colors = new(light ? Light : Dark);
+            var fill = accent ?? ReadAccent(light);
+            colors["Accent"] = fill;
+            colors["OnAccent"] = Luminance(fill) > 0.5 ? 0x000000u : 0xFFFFFFu;
+        }
+        if (_applied && light == IsLight && hc == IsHighContrast && Same(colors, _current)) return false;
 
         IsLight = light;
-        AccentFill = fill;
+        IsHighContrast = hc;
+        _current = colors;
         _applied = true;
 
         var res = Application.Current.Resources;
-        foreach (var (key, rgb) in IsLight ? Light : Dark) res[key] = Brush(rgb);
-        res["Accent"] = Brush(AccentFill);
-        res["OnAccent"] = Brush(OnAccent);
+        foreach (var (name, rgb) in colors) res[name] = Brush(rgb);
+        return true;
+    }
+
+    static bool Same(Dictionary<string, uint> a, Dictionary<string, uint> b)
+    {
+        if (a.Count != b.Count) return false;
+        foreach (var (name, rgb) in a)
+            if (!b.TryGetValue(name, out var other) || other != rgb) return false;
         return true;
     }
 

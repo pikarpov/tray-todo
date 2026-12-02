@@ -13,4 +13,8 @@ public class PopupSizeTests
     [InlineData(250, 2.0, 200)]   // absurdly little room: keep a usable minimum
     public void Popup_fits_above_the_taskbar(int availablePx, double scale, double expected) =>
         Assert.Equal(expected, MainWindow.FitHeight(availablePx, scale));
+
+    [Fact]
+    public void Larger_text_makes_it_taller_when_there_is_room() =>
+        Assert.Equal(600, MainWindow.FitHeight(1032, 1.0, max: 600));
 }

@@ -46,6 +46,26 @@ static class Native
         return (info.rcWork, info.rcMonitor);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct HIGHCONTRAST { public int cbSize; public uint dwFlags; public IntPtr lpszDefaultScheme; }
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SystemParametersInfo(uint action, uint param, ref HIGHCONTRAST value, uint winIni);
+    [DllImport("user32.dll")] static extern uint GetSysColor(int index);
+
+    /// <summary>Windows high contrast (Settings → Accessibility → Contrast themes) is on. Read fresh each time.</summary>
+    public static bool HighContrastOn()
+    {
+        var hc = new HIGHCONTRAST { cbSize = Marshal.SizeOf<HIGHCONTRAST>() };
+        return SystemParametersInfo(0x0042 /* SPI_GETHIGHCONTRAST */, (uint)hc.cbSize, ref hc, 0) && (hc.dwFlags & 1 /* HCF_HIGHCONTRASTON */) != 0;
+    }
+
+    /// <summary>A system color (COLOR_*) as 0xRRGGBB.</summary>
+    public static uint SysColor(int index)
+    {
+        var bgr = GetSysColor(index);
+        return (bgr & 0xFF) << 16 | (bgr & 0xFF00) | (bgr >> 16 & 0xFF);
+    }
+
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);

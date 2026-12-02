@@ -9,7 +9,13 @@ namespace TrayTodo;
 public abstract record HistoryRow;
 
 /// <summary>A date heading, e.g. "Yesterday · Mon, Nov 30".</summary>
-public sealed record HistoryHeader(string Label, bool First) : HistoryRow;
+public sealed record HistoryHeader(string Label, bool First) : HistoryRow
+{
+    public override string ToString() => Label; // what a screen reader announces for the row
+}
 
 /// <summary>A task finished on <paramref name="Day"/>.</summary>
-public sealed record HistoryEntry(DateOnly Day, TaskItem Item) : HistoryRow;
+public sealed record HistoryEntry(DateOnly Day, TaskItem Item) : HistoryRow
+{
+    public override string ToString() => Item.Text;
+}

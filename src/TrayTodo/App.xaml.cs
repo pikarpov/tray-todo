@@ -58,6 +58,12 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length == 2 && e.Args[0] == "--a11y-report")
+        {
+            A11yReport.Run(e.Args[1]); // shuts down when done
+            return;
+        }
+
         if (e.Args.Length == 2 && e.Args[0] == "--render-screenshot")
         {
             Screenshot.Render(e.Args[1]);
@@ -76,6 +82,7 @@ public partial class App : Application
         }
 
         Theme.Apply();
+        TextSize.Apply();
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
         _store = new TaskStore();
@@ -120,10 +127,11 @@ public partial class App : Application
         settle.Start();
     }
 
-    // Fires for light/dark and accent changes (WM_SETTINGCHANGE "ImmersiveColorSet"), possibly off the UI thread.
+    // Fires for light/dark, accent, contrast theme and text size changes (WM_SETTINGCHANGE), possibly off the UI thread.
     void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
         Dispatcher.InvokeAsync(() =>
         {
+            if (TextSize.Apply()) _win?.FitToTextSize(); // the next open places it for the new size
             var wasLight = Theme.IsLight;
             if (!Theme.Apply()) return; // most preference changes are unrelated to colors
             if (_win != null) Native.ApplyFrameTheme(_win);

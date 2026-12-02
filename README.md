@@ -10,13 +10,17 @@ like the Wi-Fi and volume flyouts. Type your tasks and tick them off. Click away
 - **Line-by-line editing:** each task is a checkbox and a line of text.
   - `Enter` adds a task.
   - `Ctrl+Enter` checks it.
+  - `Ctrl`+click a web address in a task to open it.
+- **Undo:** deleting a task shows **Undo** in the footer for a few seconds (or press `Ctrl+Z`).
 - **Drag to prioritize:** grab the handle that appears when you hover a task and drag it up or down.
   The row lifts out and follows your cursor, and the other tasks slide aside. `Alt+↑/↓` does the same from the keyboard.
 - **Nothing hidden:** when a long list has more above or below, the edge fades out with a small arrow you can click to scroll.
 - **Daily rollover:** unfinished tasks move to the next day. Finished ones stay crossed off under the day you did them.
 - **History:** finished tasks grouped by date. Untick one to bring it back.
-- **Pin:** the pin button keeps the popup open on top while you work in other windows. Esc or the tray icon still closes it.
+- **Pin:** the pin button keeps the popup open on top while you work in other windows. Drag its title to move it
+  anywhere. Esc or the tray icon still closes it, and it opens in its corner again next time.
 - **Native look:** follows Windows light/dark mode and your accent color.
+- **Accessible:** follows Windows text size and contrast themes, and labels every control for screen readers.
 - **Spell check:** built on the Windows spell checker, so it uses the same languages and dictionaries as the rest of Windows.
   - Misspelled words are underlined. Right-click one for suggestions.
   - **Add to dictionary** saves a word, such as a company or product name, to your Windows user dictionary.
