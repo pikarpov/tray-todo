@@ -133,15 +133,31 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Anchor to the corner next to the notification area, like the built-in flyouts.</summary>
+    internal const double PopupHeight = 480; // DIPs, when the screen has room
+
+    /// <summary>The popup's height (DIPs) for <paramref name="availablePx"/> device pixels of room: the full height if it fits, else all the room there is (but never uselessly small).</summary>
+    internal static double FitHeight(int availablePx, double scale) =>
+        Math.Clamp(Math.Floor(availablePx / scale), 200, PopupHeight);
+
     void Reposition()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
 
         var (work, bounds) = _monitor ?? Native.MonitorAtCursor();
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var m = (int)Math.Round(12 * dpi.DpiScaleX);
+
+        // On a short screen (small, or scaled up a lot) shrink to fit above the taskbar; the list scrolls.
+        var height = FitHeight(work.Bottom - work.Top - 2 * m, dpi.DpiScaleY);
+        if (Math.Abs(Height - height) > 0.5)
+        {
+            Height = height;
+            UpdateLayout(); // resizes the window now, so its rect below is current
+        }
+
         Native.GetWindowRect(hwnd, out var r);
         int w = r.Right - r.Left, h = r.Bottom - r.Top;
-        var m = (int)Math.Round(12 * VisualTreeHelper.GetDpi(this).DpiScaleX);
 
         int x = work.Right - w - m, y = work.Bottom - h - m;   // taskbar at bottom (or right / auto-hide)
         if (work.Top > bounds.Top) y = work.Top + m;           // taskbar at top

@@ -29,6 +29,9 @@ static class Screenshot
         RenderOne(Path.Combine(dir, "many-dark.png"), light: false, accent: 0x60CDFF, many: true);
         RenderOne(Path.Combine(dir, "many-light.png"), light: true, accent: 0x005FB8, many: true);
         RenderOne(Path.Combine(dir, "many-middle.png"), light: false, accent: 0x60CDFF, many: true, scrollTo: 90);
+        // 1280x720 at 150%: 448 DIPs above a 48 px taskbar, so the popup shrinks to fit.
+        RenderOne(Path.Combine(dir, "short-dark.png"), light: false, accent: 0x60CDFF, many: true,
+            height: MainWindow.FitHeight(720 - 72 - 2 * 18, 1.5));
         foreach (var closed in new[] { false, true })
         {
             var png = new PngBitmapEncoder();
@@ -38,7 +41,7 @@ static class Screenshot
         }
     }
 
-    static void RenderOne(string path, bool light, uint accent, bool history = false, bool many = false, double scrollTo = 0, bool pinned = false)
+    static void RenderOne(string path, bool light, uint accent, bool history = false, bool many = false, double scrollTo = 0, bool pinned = false, double? height = null)
     {
         Theme.Apply(light, accent);
 
@@ -74,6 +77,7 @@ static class Screenshot
 
         var win = new MainWindow(store);
         if (pinned) win.SetPinned(true);
+        if (height is { } fit) win.Height = fit;
         if (tmp != null) File.Delete(tmp);
         if (history) win.ShowHistory(); else win.ShowToday();
         var content = (UIElement)win.Content;
