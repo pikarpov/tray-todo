@@ -38,7 +38,7 @@ Download an exe from the [latest release](https://github.com/pikarpov/tray-todo/
 | File | Size | Needs |
 |---|---|---|
 | `TrayTodo-standalone.zip` | ~60 MB | Nothing: unzip and run `TrayTodo.exe` |
-| `TrayTodo.exe` | ~0.4 MB | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| `TrayTodo.exe` | ~0.7 MB | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
 
 Put the exe somewhere permanent, such as `%LOCALAPPDATA%\Programs\TrayTodo\`, and run it. On first run it sets itself up to
 start with Windows and adds a Start menu entry. The exe isn't code-signed, so Windows SmartScreen may warn the
