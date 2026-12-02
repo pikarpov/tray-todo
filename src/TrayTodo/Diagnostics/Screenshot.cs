@@ -26,6 +26,10 @@ static class Screenshot
         RenderOne(Path.Combine(dir, "popup-pinned-dark.png"), light: false, accent: 0x60CDFF, pinned: true);
         RenderOne(Path.Combine(dir, "popup-pinned-light.png"), light: true, accent: 0x005FB8, pinned: true);
         RenderOne(Path.Combine(dir, "history-dark.png"), light: false, accent: 0x60CDFF, history: true);
+        RenderOne(Path.Combine(dir, "history-open-dark.png"), light: false, accent: 0x60CDFF, history: true,
+            setup: w => w.ToggleDay(DateOnly.FromDateTime(DateTime.Now).AddDays(-1)));
+        RenderOne(Path.Combine(dir, "history-open-light.png"), light: true, accent: 0x005FB8, history: true,
+            setup: w => w.ToggleDay(DateOnly.FromDateTime(DateTime.Now).AddDays(-1)));
         RenderOne(Path.Combine(dir, "many-dark.png"), light: false, accent: 0x60CDFF, many: true);
         RenderOne(Path.Combine(dir, "many-light.png"), light: true, accent: 0x005FB8, many: true);
         RenderOne(Path.Combine(dir, "many-middle.png"), light: false, accent: 0x60CDFF, many: true, scrollTo: 90);

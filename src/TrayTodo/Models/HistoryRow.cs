@@ -8,10 +8,15 @@ namespace TrayTodo;
 /// </summary>
 public abstract record HistoryRow;
 
-/// <summary>A date heading, e.g. "Yesterday · Mon, Nov 30".</summary>
-public sealed record HistoryHeader(string Label, bool First) : HistoryRow
+/// <summary>A day, e.g. "Yesterday · Mon, Nov 30", with how many tasks were finished on it; click to show or hide them.</summary>
+public sealed record HistoryHeader(DateOnly Day, string Label, int Done, bool Expanded) : HistoryRow
 {
-    public override string ToString() => Label; // what a screen reader announces for the row
+    public string Count => $"{Done} done";
+
+    /// <summary>What a screen reader announces for the row.</summary>
+    public string Spoken => $"{Label}, {Count}, {(Expanded ? "expanded" : "collapsed")}";
+
+    public override string ToString() => Spoken;
 }
 
 /// <summary>A task finished on <paramref name="Day"/>.</summary>

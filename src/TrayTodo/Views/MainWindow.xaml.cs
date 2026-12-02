@@ -208,7 +208,8 @@ public partial class MainWindow : Window
         BackButton.Visibility = Visibility.Visible;
         TitleText.Text = "History";
         SubText.Text = "Completed tasks by day";
-        FooterText.Text = "Uncheck a task to move it back to today";
+        FooterText.Text = "Click a day to see its tasks";
+        _openDays.Clear(); // every visit starts with the days collapsed
         RefreshHistory();
         if (HistoryScroll is { } scroll)
         {
@@ -232,8 +233,9 @@ public partial class MainWindow : Window
         var rows = new List<HistoryRow>();
         foreach (var (day, items) in _store.History())
         {
-            rows.Add(new HistoryHeader(DayLabel(day, today), First: rows.Count == 0));
-            foreach (var item in items) rows.Add(new HistoryEntry(day, item));
+            var open = _openDays.Contains(day);
+            rows.Add(new HistoryHeader(day, DayLabel(day, today), items.Count, open));
+            if (open) foreach (var item in items) rows.Add(new HistoryEntry(day, item));
         }
         HistoryList.ItemsSource = rows;
         HistoryEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -296,6 +298,22 @@ public partial class MainWindow : Window
             if (t >= 1) CompositionTarget.Rendering -= frame;
         };
         CompositionTarget.Rendering += frame;
+    }
+
+    readonly HashSet<DateOnly> _openDays = new(); // History days shown expanded
+
+    void HistoryHeader_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is HistoryHeader header) ToggleDay(header.Day);
+    }
+
+    /// <summary>Shows or hides a History day's tasks, keeping the place in the list.</summary>
+    internal void ToggleDay(DateOnly day)
+    {
+        if (!_openDays.Remove(day)) _openDays.Add(day);
+        var offset = HistoryScroll?.VerticalOffset ?? 0;
+        RefreshHistory();
+        HistoryScroll?.ScrollToVerticalOffset(offset);
     }
 
     /// <summary>Drops the History rows so their UI can be collected while it isn't shown.</summary>
