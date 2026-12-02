@@ -21,7 +21,7 @@ static class A11yReport
         Theme.Apply(false, 0x60CDFF);
         var store = new TaskStore { ReadOnly = true };
         store.TodayItems.Add(new TaskItem { Text = "Buy milk", Done = true });
-        store.TodayItems.Add(new TaskItem { Text = "Call the bank" });
+        store.TodayItems.Add(new TaskItem { Text = "Call the bank", Since = DateOnly.FromDateTime(DateTime.Now).AddDays(-2) });
         store.TodayItems.Add(new TaskItem { Text = "Read https://example.com/post" });
         store.TodayItems.Add(new TaskItem());
 

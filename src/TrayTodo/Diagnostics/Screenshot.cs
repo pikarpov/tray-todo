@@ -32,13 +32,15 @@ static class Screenshot
         // 1280x720 at 150%: 448 DIPs above a 48 px taskbar, so the popup shrinks to fit.
         RenderOne(Path.Combine(dir, "short-dark.png"), light: false, accent: 0x60CDFF, many: true,
             height: MainWindow.FitHeight(720 - 72 - 2 * 18, 1.5));
+        RenderOne(Path.Combine(dir, "carried-dark.png"), light: false, accent: 0x60CDFF, carried: true);
+        RenderOne(Path.Combine(dir, "carried-light.png"), light: true, accent: 0x005FB8, carried: true);
         RenderOne(Path.Combine(dir, "undo-dark.png"), light: false, accent: 0x60CDFF,
             setup: w => w.RemoveTask(w.TodayTasks[2]));
-        RenderOne(Path.Combine(dir, "text150-dark.png"), light: false, accent: 0x60CDFF, longTask: true, textScale: 1.5);
+        RenderOne(Path.Combine(dir, "text150-dark.png"), light: false, accent: 0x60CDFF, carried: true, textScale: 1.5);
         // Windows 11's "Night sky" and "Desert" contrast themes.
-        RenderOne(Path.Combine(dir, "contrast-nightsky.png"), light: false, accent: 0, longTask: true,
+        RenderOne(Path.Combine(dir, "contrast-nightsky.png"), light: false, accent: 0, carried: true,
             contrast: new Theme.Contrast(0x000000, 0xFFFFFF, 0x8EE3F0, 0x263B50, 0xA6A6A6), setup: w => w.SetPinned(true));
-        RenderOne(Path.Combine(dir, "contrast-desert.png"), light: true, accent: 0, longTask: true,
+        RenderOne(Path.Combine(dir, "contrast-desert.png"), light: true, accent: 0, carried: true,
             contrast: new Theme.Contrast(0xFFFAEF, 0x3D3D3D, 0x903909, 0xFFF5E3, 0x6D6D6D), setup: w => w.SetPinned(true));
         foreach (var closed in new[] { false, true })
         {
@@ -50,7 +52,7 @@ static class Screenshot
     }
 
     static void RenderOne(string path, bool light, uint accent, bool history = false, bool many = false, double scrollTo = 0,
-        bool pinned = false, double? height = null, bool longTask = false, double textScale = 1, Theme.Contrast? contrast = null,
+        bool pinned = false, double? height = null, bool carried = false, double textScale = 1, Theme.Contrast? contrast = null,
         Action<MainWindow>? setup = null)
     {
         Theme.Apply(light, accent, contrast);
@@ -84,9 +86,13 @@ static class Screenshot
             store.TodayItems.Add(new TaskItem { Text = "Item 5" });
             if (many)
                 for (var i = 6; i <= 14; i++) store.TodayItems.Add(new TaskItem { Text = $"Item {i}" });
-            if (longTask)
+            if (carried)
             {
-                store.TodayItems[4].Text = "A longer task that wraps onto a second line";
+                var today = DateOnly.FromDateTime(DateTime.Now);
+                store.TodayItems[1].Since = today.AddDays(-1);
+                store.TodayItems[3].Since = today.AddDays(-3);
+                store.TodayItems[4].Text = "A longer task that wraps onto a second line, carried over";
+                store.TodayItems[4].Since = today.AddDays(-12);
             }
         }
 

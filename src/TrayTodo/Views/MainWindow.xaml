@@ -10,6 +10,7 @@
         PreviewKeyDown="Window_PreviewKeyDown">
   <Window.Resources>
     <local:TextLanguageConverter x:Key="TextLanguage"/>
+    <local:SinceConverter x:Key="Since"/>
     <!-- One spell-check menu shared by all rows (filled on open); ours because WPF's built-in one
          can't be styled. -->
     <ContextMenu x:Key="SpellMenu"/>
@@ -55,6 +56,7 @@
                     <ColumnDefinition Width="12"/>
                     <ColumnDefinition Width="28"/>
                     <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="28"/>
                   </Grid.ColumnDefinitions>
                   <!-- Drag handle (shown on hover): drag up/down to reorder -->
@@ -95,17 +97,27 @@
                   <local:DecorativeText x:Name="placeholder" Grid.Column="2" Text="Add a task"
                              Foreground="{DynamicResource FgMuted}" Margin="2,7,0,0" VerticalAlignment="Top"
                              IsHitTestVisible="False" Visibility="Collapsed"/>
-                  <Button x:Name="del" Grid.Column="3" Style="{StaticResource IconButton}"
+                  <!-- A task carried over from an earlier day: since when -->
+                  <TextBlock x:Name="since" Grid.Column="3" Visibility="Collapsed"
+                             Text="{Binding Since, Converter={StaticResource Since}}"
+                             ToolTip="{Binding Since, Converter={StaticResource Since}, ConverterParameter=long}"
+                             FontSize="{DynamicResource FontSmall}" Foreground="{DynamicResource FgMuted}"
+                             VerticalAlignment="Top" Margin="{DynamicResource SinceMargin}"/>
+                  <Button x:Name="del" Grid.Column="4" Style="{StaticResource IconButton}"
                           Width="24" Height="24" FontSize="10" Content="&#xE711;" ToolTip="Delete"
                           AutomationProperties.Name="Delete task"
                           VerticalAlignment="Top" Margin="{DynamicResource DelMargin}" Visibility="Hidden" Click="Delete_Click"/>
                 </Grid>
               </Border>
               <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Carried}" Value="True">
+                  <Setter TargetName="since" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Done}" Value="True">
                   <Setter TargetName="text" Property="TextDecorations" Value="Strikethrough"/>
                   <Setter TargetName="text" Property="Foreground" Value="{DynamicResource FgDone}"/>
                   <Setter TargetName="text" Property="AutomationProperties.Name" Value="Done task"/>
+                  <Setter TargetName="since" Property="Visibility" Value="Collapsed"/>
                 </DataTrigger>
                 <Trigger SourceName="row" Property="IsMouseOver" Value="True">
                   <Setter TargetName="row" Property="Background" Value="{DynamicResource RowHover}"/>
@@ -129,6 +141,7 @@
                   <Setter TargetName="placeholder" Property="Visibility" Value="Visible"/>
                   <Setter TargetName="del" Property="Visibility" Value="Hidden"/>
                   <Setter TargetName="grip" Property="Visibility" Value="Hidden"/>
+                  <Setter TargetName="since" Property="Visibility" Value="Collapsed"/>
                   <Setter TargetName="text" Property="AutomationProperties.Name" Value="Add a task"/>
                 </DataTrigger>
               </DataTemplate.Triggers>

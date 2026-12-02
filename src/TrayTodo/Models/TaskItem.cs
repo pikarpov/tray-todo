@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
@@ -32,6 +33,23 @@ public sealed class TaskItem : INotifyPropertyChanged
     }
 
     public bool IsEmpty => string.IsNullOrWhiteSpace(_text);
+
+    DateOnly? _since;
+
+    /// <summary>For a task carried over from an earlier day: the day it was first on. Null for a task added today.</summary>
+    public DateOnly? Since
+    {
+        get => _since;
+        set
+        {
+            if (_since == value) return;
+            _since = value;
+            Raise();
+            Raise(nameof(Carried));
+        }
+    }
+
+    public bool Carried => _since != null;
 
     bool _dragging;
 

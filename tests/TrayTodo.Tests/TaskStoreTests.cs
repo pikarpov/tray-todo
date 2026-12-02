@@ -191,4 +191,57 @@ public sealed class TaskStoreTests : IDisposable
         File.SetLastWriteTimeUtc(_file, DateTime.UtcNow.AddMinutes(1));
         Assert.True(store.ChangedOnDisk());
     }
+
+    [Fact]
+    public void CarriedTasks_RememberTheDayTheyWereFirstOn()
+    {
+        WriteFile("# 2026-11-29\n- [ ] oldest\n\n# 2026-11-30\n- [ ] older\n- [ ] kept <!-- since 2026-11-20 -->\n");
+        var store = NewStore();
+        store.Load();
+
+        Assert.Equal(new[] { "oldest", "older", "kept" }, Texts(store.TodayItems));
+        Assert.Equal(new DateOnly?[] { new(2026, 11, 29), Day1, new(2026, 11, 20) },
+            store.TodayItems.Select(i => i.Since).ToArray());
+    }
+
+    [Fact]
+    public void Since_IsSavedAsAHiddenComment_AndReadBack()
+    {
+        var store = NewStore();
+        store.TodayItems.Add(new TaskItem { Text = "carried", Since = Day1 });
+        store.TodayItems.Add(new TaskItem { Text = "new" });
+        store.Save();
+
+        Assert.Contains("- [ ] carried <!-- since 2026-11-30 -->\n- [ ] new\n", File.ReadAllText(_file));
+        var back = NewStore();
+        back.Load();
+        Assert.Equal(new DateOnly?[] { Day1, null }, back.TodayItems.Select(i => i.Since).ToArray());
+        Assert.Equal(new[] { "carried", "new" }, Texts(back.TodayItems));
+    }
+
+    [Fact]
+    public void Since_OnlyAnExactTrailingCommentCounts()
+    {
+        WriteFile("# 2026-12-01\n- [ ] about <!-- since --> comments\n- [ ] bad <!-- since 2026-13-45 -->\n- [ ] today <!-- since 2026-12-01 -->\n");
+        var store = NewStore();
+        store.Load();
+
+        Assert.Equal(new[] { "about <!-- since --> comments", "bad <!-- since 2026-13-45 -->", "today" }, Texts(store.TodayItems));
+        Assert.All(store.TodayItems, i => Assert.Null(i.Since)); // a "since" of today is no carry-over
+    }
+
+    [Fact]
+    public void Rollover_KeepsTheOriginalSince()
+    {
+        _today = Day1;
+        var store = NewStore();
+        store.Load();
+        store.TodayItems.Add(new TaskItem { Text = "a" });
+        _today = Day2;
+        store.Rollover();
+        _today = new DateOnly(2026, 12, 2);
+        store.Rollover();
+
+        Assert.Equal(Day1, store.TodayItems.Single().Since);
+    }
 }

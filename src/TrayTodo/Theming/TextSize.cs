@@ -43,6 +43,8 @@ static class TextSize
         res["CheckMargin"] = new Thickness(0, 8 + shift, 0, 0);
         res["GlyphMargin"] = new Thickness(0, 11 + shift, 0, 0);
         res["DelMargin"] = new Thickness(0, 5 + shift, 0, 0);
+        // The smaller "since" label, centred on the same line.
+        res["SinceMargin"] = new Thickness(6, 8 + Math.Round(family.LineSpacing * (scale - 1)), 0, 0);
         return true;
     }
 

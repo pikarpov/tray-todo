@@ -13,10 +13,12 @@ namespace TrayTodo;
 ///
 ///   # 2026-12-01
 ///   - [ ] open task
+///   - [ ] carried-over task <!-- since 2026-11-28 -->
 ///   - [x] finished task
 ///
 /// Rules: today's list is editable. When the day changes, unchecked tasks move
 /// to the new day; checked tasks stay attached to the day they were finished on.
+/// A moved task remembers the day it was first on, in a comment Markdown viewers hide.
 /// </summary>
 public sealed class TaskStore
 {
@@ -77,9 +79,9 @@ public sealed class TaskStore
                 {
                     var mark = line[3];
                     if (line[4] != ']' || line[5] != ' ') continue;
-                    var text = line[6..].Trim();
+                    var (text, since) = SplitSince(line[6..].Trim());
                     if (text.Length == 0) continue;
-                    current.Add(new TaskItem { Text = text, Done = mark is 'x' or 'X' });
+                    current.Add(new TaskItem { Text = text, Done = mark is 'x' or 'X', Since = since });
                 }
             }
             _lastWriteUtc = File.GetLastWriteTimeUtc(FilePath);
@@ -88,7 +90,12 @@ public sealed class TaskStore
         foreach (var (day, items) in days)
         {
             // Anything dated today or later (clock changes) is treated as today.
-            if (day >= Today) foreach (var i in items) TodayItems.Add(i);
+            if (day >= Today)
+                foreach (var i in items)
+                {
+                    if (i.Since >= Today) i.Since = null; // clock moved back: not carried after all
+                    TodayItems.Add(i);
+                }
             else _past[day] = items;
         }
 
@@ -119,7 +126,11 @@ public sealed class TaskStore
         foreach (var day in _past.Keys.ToList())
         {
             var list = _past[day];
-            carry.AddRange(list.Where(i => !i.Done && !i.IsEmpty));
+            foreach (var i in list.Where(i => !i.Done && !i.IsEmpty))
+            {
+                i.Since ??= day;
+                carry.Add(i);
+            }
             list.RemoveAll(i => !i.Done || i.IsEmpty);
             if (list.Count == 0) _past.Remove(day);
         }
@@ -140,6 +151,21 @@ public sealed class TaskStore
         if (list.Count == 0) _past.Remove(day);
     }
 
+    const string SincePrefix = " <!-- since ";
+    const string SinceSuffix = " -->";
+
+    /// <summary>A task line's text and its "since" date, if it ends with one.</summary>
+    static (string Text, DateOnly? Since) SplitSince(string text)
+    {
+        if (!text.EndsWith(SinceSuffix, StringComparison.Ordinal)) return (text, null);
+        var at = text.LastIndexOf(SincePrefix.TrimStart(), StringComparison.Ordinal);
+        if (at < 0) return (text, null);
+        var date = text[(at + SincePrefix.Length - 1)..^SinceSuffix.Length].Trim();
+        if (!DateOnly.TryParseExact(date, DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var since))
+            return (text, null);
+        return (text[..at].TrimEnd(), since);
+    }
+
     public bool ChangedOnDisk() =>
         File.Exists(FilePath) && File.GetLastWriteTimeUtc(FilePath) != _lastWriteUtc;
 
@@ -155,7 +181,11 @@ public sealed class TaskStore
             if (real.Count == 0) return;
             sb.Append("# ").Append(day.ToString(DateFormat, CultureInfo.InvariantCulture)).Append('\n');
             foreach (var i in real)
-                sb.Append(i.Done ? "- [x] " : "- [ ] ").Append(i.Text.Trim()).Append('\n');
+            {
+                sb.Append(i.Done ? "- [x] " : "- [ ] ").Append(i.Text.Trim());
+                if (i.Since is { } since) sb.Append(SincePrefix).Append(since.ToString(DateFormat, CultureInfo.InvariantCulture)).Append(SinceSuffix);
+                sb.Append('\n');
+            }
             sb.Append('\n');
         }
 
