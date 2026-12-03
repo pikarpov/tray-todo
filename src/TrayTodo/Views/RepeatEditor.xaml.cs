@@ -143,15 +143,6 @@ public partial class RepeatEditor : UserControl
         Refresh();
     }
 
-    void SetDays(int mask)
-    {
-        for (var d = 0; d < 7; d++) _chips[d].IsChecked = (mask & (1 << d)) != 0;
-        Refresh();
-    }
-
-    void EveryDay_Click(object sender, RoutedEventArgs e) => SetDays(Repeat.EveryDay);
-    void Weekdays_Click(object sender, RoutedEventArgs e) => SetDays(Repeat.Weekdays);
-
     void NoEnd_Click(object sender, RoutedEventArgs e)
     {
         _until = null;
