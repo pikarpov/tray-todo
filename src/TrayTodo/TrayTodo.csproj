@@ -13,7 +13,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>TrayTodo</AssemblyName>
     <RootNamespace>TrayTodo</RootNamespace>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <Product>Tray Todo</Product>
     <!-- Lean runtime for an app that idles in the tray and allocates almost nothing. -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
