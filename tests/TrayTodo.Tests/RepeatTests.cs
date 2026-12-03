@@ -65,6 +65,10 @@ public sealed class RepeatTests : IDisposable
     {
         var us = CultureInfo.GetCultureInfo("en-US"); // weeks start on Sunday
         Assert.Equal("Every day", new Repeat(Repeat.EveryDay).Describe(us));
+        Assert.Equal("Repeats every day", new Repeat(Repeat.EveryDay).Sentence(us));
+        Assert.Equal("Repeats on weekdays until Sun, Dec 20",
+            new Repeat(Repeat.Weekdays, new DateOnly(2026, 12, 20)).Sentence(us));
+        Assert.Equal("Repeats on Mon, Wed", new Repeat(Repeat.Bit(DayOfWeek.Monday) | Repeat.Bit(DayOfWeek.Wednesday)).Sentence(us));
         Assert.Equal("Weekdays", new Repeat(Repeat.Weekdays).Describe(us));
         Assert.Equal("Weekends", new Repeat(Repeat.Weekend).Describe(us));
         Assert.Equal("Sun, Wed until Sun, Dec 20",

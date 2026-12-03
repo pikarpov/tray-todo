@@ -56,11 +56,12 @@ public readonly record struct Repeat(int Days, DateOnly? Until = null)
         return Until is { } until ? $"{days} until {until.ToString("ddd, MMM d", culture)}" : days;
     }
 
-    /// <summary>As a sentence: "Repeats every day", "Repeats weekdays until Sat, Dec 20", "Repeats on Mon, Wed".</summary>
+    /// <summary>As a sentence: "Repeats every day", "Repeats on weekdays until Sat, Dec 20", "Repeats on Mon, Wed".</summary>
     public string Sentence(CultureInfo culture)
     {
         var d = Describe(culture);
-        return "Repeats " + (Days is EveryDay or Weekdays or Weekend ? char.ToLowerInvariant(d[0]) + d[1..] : "on " + d);
+        if (Days is EveryDay or Weekdays or Weekend) d = char.ToLowerInvariant(d[0]) + d[1..];
+        return (Days == EveryDay ? "Repeats " : "Repeats on ") + d;
     }
 
     static readonly string[] Codes = { "sun", "mon", "tue", "wed", "thu", "fri", "sat" };
