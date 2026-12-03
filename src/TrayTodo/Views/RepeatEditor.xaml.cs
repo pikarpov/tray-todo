@@ -67,7 +67,7 @@ public partial class RepeatEditor : UserControl
     {
         _today = today;
         TaskText.Text = text;
-        var repeat = current ?? new Repeat(Repeat.EveryDay);
+        var repeat = current ?? new Repeat(Repeat.Weekdays); // a new repeat starts on weekdays
         for (var d = 0; d < 7; d++) _chips[d].IsChecked = repeat.On((DayOfWeek)d);
         _until = repeat.Until is { } u && u >= today ? u : null;
         _month = FirstOfMonth(_until ?? today);
