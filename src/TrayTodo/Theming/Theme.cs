@@ -24,6 +24,7 @@ static class Theme
         ["Fg"] = 0xF3F3F3, ["FgMuted"] = 0x9E9E9E, ["FgDone"] = 0x7A7A7A, ["Outline"] = 0x8A8A8A,
         ["Thumb"] = 0x4A4A4A, ["TipBg"] = 0x2B2B2B, ["TipBorder"] = 0x3A3A3A, ["Frame"] = 0x3A3A3A,
         ["MenuHover"] = 0x3A3A3A, ["MenuHoverFg"] = 0xF3F3F3, ["ButtonHover"] = 0x2D2D2D, ["ButtonHoverFg"] = 0xF3F3F3,
+        ["ButtonBg"] = 0x2D2D2D,
     };
 
     static readonly Dictionary<string, uint> Light = new()
@@ -32,6 +33,7 @@ static class Theme
         ["Fg"] = 0x1B1B1B, ["FgMuted"] = 0x606060, ["FgDone"] = 0x9A9A9A, ["Outline"] = 0x858585,
         ["Thumb"] = 0xC2C2C2, ["TipBg"] = 0xF9F9F9, ["TipBorder"] = 0xD5D5D5, ["Frame"] = 0xD5D5D5,
         ["MenuHover"] = 0xEAEAEA, ["MenuHoverFg"] = 0x1B1B1B, ["ButtonHover"] = 0xEDEDED, ["ButtonHoverFg"] = 0x1B1B1B,
+        ["ButtonBg"] = 0xFDFDFD,
     };
 
     /// <summary>The system colors a high-contrast theme defines, 0xRRGGBB.</summary>
@@ -51,7 +53,7 @@ static class Theme
         ["Fg"] = c.WindowText, ["FgMuted"] = c.WindowText, ["FgDone"] = c.GrayText, ["Outline"] = c.WindowText,
         ["Thumb"] = c.WindowText, ["TipBg"] = c.Window, ["TipBorder"] = c.WindowText, ["Frame"] = c.WindowText,
         ["MenuHover"] = c.Highlight, ["MenuHoverFg"] = c.HighlightText, ["ButtonHover"] = c.Highlight, ["ButtonHoverFg"] = c.HighlightText,
-        ["Accent"] = c.Highlight, ["OnAccent"] = c.HighlightText,
+        ["Accent"] = c.Highlight, ["OnAccent"] = c.HighlightText, ["ButtonBg"] = c.Window,
     };
 
     /// <summary>The window background is light (light mode, or a light high-contrast theme).</summary>

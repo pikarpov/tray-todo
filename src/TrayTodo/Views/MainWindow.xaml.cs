@@ -83,6 +83,13 @@ public partial class MainWindow : Window
         _undoTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
         _undoTimer.Tick += (_, _) => ClearUndo();
         FitToTextSize();
+
+        WaitingList.ItemsSource = _store.WaitingItems;
+        _store.WaitingItems.CollectionChanged += (_, _) => RefreshWaiting();
+        RefreshWaiting();
+        RepeatPanel.Saved += RepeatSaved;
+        RepeatPanel.Stopped += RepeatStopped;
+        RepeatPanel.Cancelled += CloseRepeat;
     }
 
     // ---------- show / hide ----------
@@ -97,6 +104,7 @@ public partial class MainWindow : Window
         if (!_dirty && _store.ChangedOnDisk()) _store.Load(); // picked up a hand edit of tasks.md
         _store.Rollover();
         EnsureTrailingEmpty();
+        SetWaitingOpen(false); // every visit starts with it closed, like history's days
         ShowToday();
 
         _monitor = Native.MonitorAtCursor();
@@ -118,6 +126,8 @@ public partial class MainWindow : Window
             DisposeOverlay(); // but without the glide
             _hintCache.Clear(); // drag-only images: don't keep them while idle
             ClearUndo();
+            CloseRepeat();
+            foreach (var item in Items) KeepRepeatingText(item);
             DragGhost.Trim();   // but one ghost shadow (~130 KB): the next grab is then as cheap as the last
             PruneEmpty();
             SaveNow();
@@ -350,7 +360,7 @@ public partial class MainWindow : Window
     void Item_Changed(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(TaskItem.Text)) EnsureTrailingEmpty();
-        if (e.PropertyName is nameof(TaskItem.Text) or nameof(TaskItem.Done)) MarkDirty();
+        if (e.PropertyName is nameof(TaskItem.Text) or nameof(TaskItem.Done) or nameof(TaskItem.Repeat)) MarkDirty();
     }
 
     public void MarkDirty()
@@ -426,7 +436,7 @@ public partial class MainWindow : Window
     void PruneEmpty()
     {
         for (var i = Items.Count - 2; i >= 0; i--)
-            if (Items[i].IsEmpty) Items.RemoveAt(i);
+            if (Items[i].IsEmpty && !Items[i].Repeats) Items.RemoveAt(i);
         EnsureTrailingEmpty();
     }
 
@@ -475,7 +485,8 @@ public partial class MainWindow : Window
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
-            HidePopup();
+            if (RepeatPanel.IsVisible) CloseRepeat();
+            else HidePopup();
         }
         // While "Deleted … Undo" shows, Ctrl+Z brings the task back (rather than undoing typing).
         else if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control && _deleted.Count > 0 && !_historyMode)
@@ -507,6 +518,11 @@ public partial class MainWindow : Window
             case Key.Enter when ctrl:
                 e.Handled = true;
                 if (!item.IsEmpty) item.Done = !item.Done;
+                break;
+
+            case Key.R when ctrl:
+                e.Handled = true;
+                if (!item.IsEmpty) OpenRepeat(item);
                 break;
 
             case Key.Enter:
@@ -545,7 +561,7 @@ public partial class MainWindow : Window
             }
 
             case Key.Back when tb.SelectionLength == 0 && tb.CaretIndex == 0:
-                if (tb.Text.Length == 0 && idx > 0)
+                if (tb.Text.Length == 0 && idx > 0 && !item.Repeats) // a repeating task stays until it stops repeating
                 {
                     e.Handled = true;
                     var prev = Items[idx - 1];
@@ -562,7 +578,7 @@ public partial class MainWindow : Window
                 break;
 
             case Key.Delete when tb.SelectionLength == 0 && tb.CaretIndex == tb.Text.Length:
-                if (tb.Text.Length == 0 && idx < Items.Count - 1)
+                if (tb.Text.Length == 0 && idx < Items.Count - 1 && !item.Repeats)
                 {
                     e.Handled = true;
                     var next = Items[idx + 1];
@@ -609,9 +625,8 @@ public partial class MainWindow : Window
 
 
         /// <summary>
-    /// Right-click menu for spelling only: suggestions for the misspelled word under the cursor and
-    /// "Ignore all". No menu on correctly spelled words. Replaces WPF's internal editor menu, which
-    /// ignores app styles.
+    /// Right-click menu: suggestions for the misspelled word under the cursor and "Ignore all", then
+    /// Repeat (and Stop repeating). Replaces WPF's internal editor menu, which ignores app styles.
     /// </summary>
     void Task_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
@@ -656,10 +671,22 @@ public partial class MainWindow : Window
             menu.Items.Add(add);
             menu.Items.Add(new MenuItem { Header = "Ignore all", Command = EditingCommands.IgnoreSpellingError, CommandTarget = tb });
         }
-        else
+
+        // Then how the task repeats (not for the blank "Add a task" line).
+        if (tb.DataContext is TaskItem { IsEmpty: false } item)
         {
-            e.Handled = true; // nothing to fix here: no menu
+            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+            var repeat = new MenuItem { Header = item.Repeats ? "Change repeat\u2026" : "Repeat\u2026", InputGestureText = "Ctrl+R" };
+            repeat.Click += (_, _) => OpenRepeat(item);
+            menu.Items.Add(repeat);
+            if (item.Repeats)
+            {
+                var stop = new MenuItem { Header = "Stop repeating", ToolTip = "Makes it a one-off task again, which can then be deleted" };
+                stop.Click += (_, _) => StopRepeating(item);
+                menu.Items.Add(stop);
+            }
         }
+        if (menu.Items.Count == 0) e.Handled = true; // nothing to offer here: no menu
     }
 
         /// <summary>Re-runs spell check on every task so a newly added dictionary word clears everywhere.</summary>
@@ -979,7 +1006,7 @@ public partial class MainWindow : Window
     internal void RemoveTask(TaskItem item)
     {
         var index = Items.IndexOf(item);
-        if (index < 0) return;
+        if (index < 0 || item.Repeats) return; // a repeating task has to stop repeating first
         var text = !item.IsEmpty ? item.Text
                  : ReferenceEquals(_editStart.Item, item) ? _editStart.Text : "";
         Items.RemoveAt(index);
@@ -1021,6 +1048,122 @@ public partial class MainWindow : Window
         FocusItem(item, -1);
         if (_deleted.Count > 0) ShowUndo(); else ClearUndo();
     }
+
+    // ---------- repeating tasks ----------
+    //
+    // Ctrl+R, the right-click menu, or a repeating task's repeat button (where the x would be) opens
+    // the editor over the popup. A repeating task can't be deleted, or emptied: Stop repeating first.
+
+    TaskItem? _repeatItem; // the task the editor is open for
+    readonly List<UIElement> _coveredByRepeat = new();
+
+    internal void OpenRepeat(TaskItem item)
+    {
+        KeepRepeatingText(item);
+        if (item.IsEmpty) return;
+        _repeatItem = item;
+        RepeatPanel.Open(item.Text.Trim(), item.Repeat, _store.Today);
+        RepeatPanel.Visibility = Visibility.Visible;
+        // What's underneath is covered: hide it from Tab and screen readers too.
+        _coveredByRepeat.Clear();
+        foreach (UIElement child in ((Grid)Content).Children)
+            if (child != RepeatPanel && child.Visibility == Visibility.Visible)
+            {
+                child.Visibility = Visibility.Hidden;
+                _coveredByRepeat.Add(child);
+            }
+        RepeatPanel.FocusFirst();
+    }
+
+    void CloseRepeat()
+    {
+        if (!RepeatPanel.IsVisible && _repeatItem == null) return;
+        RepeatPanel.Visibility = Visibility.Collapsed;
+        foreach (var child in _coveredByRepeat) child.Visibility = Visibility.Visible;
+        _coveredByRepeat.Clear();
+        var item = _repeatItem;
+        _repeatItem = null;
+        if (item != null && Items.Contains(item) && IsVisible) FocusItem(item, -1);
+    }
+
+    void RepeatSaved(Repeat repeat)
+    {
+        if (_repeatItem is { } item)
+        {
+            item.Repeat = repeat;
+            // Waiting for another day, now due today: back on today's list.
+            if (_store.WaitingItems.Remove(item))
+            {
+                if (repeat.DueOn(_store.Today)) Items.Insert(0, item);
+                else _store.WaitingItems.Add(item);
+            }
+            MarkDirty();
+        }
+        CloseRepeat();
+    }
+
+    void RepeatStopped()
+    {
+        if (_repeatItem is { } item) StopRepeating(item);
+        CloseRepeat();
+    }
+
+    /// <summary>Makes it a one-off task again (on today's list, so it can then be deleted).</summary>
+    void StopRepeating(TaskItem item)
+    {
+        item.Repeat = null;
+        if (_store.WaitingItems.Remove(item))
+        {
+            Items.Insert(EndInsertIndex(), item);
+            EnsureTrailingEmpty();
+        }
+        MarkDirty();
+    }
+
+    void RepeatButton_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is TaskItem item) OpenRepeat(item);
+    }
+
+    void Task_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: TaskItem item }) KeepRepeatingText(item);
+    }
+
+    /// <summary>Emptying a repeating task's text doesn't delete it: the text comes back when you leave it.</summary>
+    void KeepRepeatingText(TaskItem item)
+    {
+        if (item.Repeats && item.IsEmpty && ReferenceEquals(_editStart.Item, item) && !string.IsNullOrWhiteSpace(_editStart.Text))
+            item.Text = _editStart.Text;
+    }
+
+    bool _waitingOpen;
+
+    void RefreshWaiting()
+    {
+        var n = _store.WaitingItems.Count;
+        WaitingPanel.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+        WaitingHeader.Tag = n.ToString(CultureInfo.CurrentCulture);
+        AutomationProperties.SetName(WaitingHeader, $"Repeating, not today, {n}, {(_waitingOpen ? "expanded" : "collapsed")}");
+    }
+
+    internal void SetWaitingOpen(bool open)
+    {
+        _waitingOpen = open;
+        WaitingList.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        WaitingHeader.Content = open ? "\uE70D" : "\uE76C";
+        RefreshWaiting();
+        Dispatcher.InvokeAsync(UpdateMoreHints, DispatcherPriority.Loaded);
+    }
+
+    void WaitingHeader_Click(object sender, RoutedEventArgs e) => SetWaitingOpen(!_waitingOpen);
+
+    void WaitingItem_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is TaskItem item) OpenRepeat(item);
+    }
+
+    internal IReadOnlyList<TaskItem> WaitingTasks => _store.WaitingItems;
 
     // ---------- links ----------
     //

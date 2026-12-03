@@ -45,6 +45,8 @@ static class TextSize
         res["DelMargin"] = new Thickness(0, 5 + shift, 0, 0);
         // The smaller "since" label, centred on the same line.
         res["SinceMargin"] = new Thickness(6, 8 + Math.Round(family.LineSpacing * (scale - 1)), 0, 0);
+        res["ChipHeight"] = Math.Round(30 * scale);
+        res["CalCell"] = Math.Round(26 * scale);
         return true;
     }
 

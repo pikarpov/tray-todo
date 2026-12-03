@@ -23,7 +23,9 @@ static class A11yReport
         store.TodayItems.Add(new TaskItem { Text = "Buy milk", Done = true });
         store.TodayItems.Add(new TaskItem { Text = "Call the bank", Since = DateOnly.FromDateTime(DateTime.Now).AddDays(-2) });
         store.TodayItems.Add(new TaskItem { Text = "Read https://example.com/post" });
+        store.TodayItems.Add(new TaskItem { Text = "Study", Repeat = new Repeat(Repeat.Weekdays, DateOnly.FromDateTime(DateTime.Now).AddDays(10)) });
         store.TodayItems.Add(new TaskItem());
+        store.WaitingItems.Add(new TaskItem { Text = "Water the plants", Repeat = new Repeat(Repeat.Bit(DateTime.Now.AddDays(2).DayOfWeek)) });
 
         var win = new MainWindow(store)
         {
@@ -32,6 +34,7 @@ static class A11yReport
             Left = -20000, Top = -20000,
         };
         win.ShowToday();
+        win.SetWaitingOpen(true);
         win.Show();
         var hwnd = new WindowInteropHelper(win).Handle;
 
@@ -40,7 +43,15 @@ static class A11yReport
         new Thread(() =>
         {
             var sb = new StringBuilder();
-            try { Walk(AutomationElement.FromHandle(hwnd), 0, sb); }
+            try
+            {
+                Walk(AutomationElement.FromHandle(hwnd), 0, sb);
+                // Then with the repeat editor open.
+                dispatcher.Invoke(() => win.OpenRepeat(win.TodayTasks[3]));
+                Thread.Sleep(300);
+                sb.Append("\n--- repeat editor open ---\n");
+                Walk(AutomationElement.FromHandle(hwnd), 0, sb);
+            }
             catch (Exception ex) { sb.Append("FAILED: ").Append(ex).Append('\n'); }
             File.WriteAllText(file, sb.ToString());
             dispatcher.InvokeAsync(() =>

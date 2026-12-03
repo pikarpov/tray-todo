@@ -52,6 +52,29 @@ static class Screenshot
             contrast: new Theme.Contrast(0x000000, 0xFFFFFF, 0x8EE3F0, 0x263B50, 0xA6A6A6), setup: w => w.SetPinned(true));
         RenderOne(Path.Combine(dir, "contrast-desert.png"), light: true, accent: 0, carried: true,
             contrast: new Theme.Contrast(0xFFFAEF, 0x3D3D3D, 0x903909, 0xFFF5E3, 0x6D6D6D), setup: w => w.SetPinned(true));
+        foreach (var (light, accent, name) in new[] { (false, 0x60CDFFu, "dark"), (true, 0x005FB8u, "light") })
+        {
+            RenderOne(Path.Combine(dir, $"repeat-{name}.png"), light, accent, data: SampleRepeats, setup: w => w.SetWaitingOpen(true));
+            RenderOne(Path.Combine(dir, $"repeat-editor-{name}.png"), light, accent, data: SampleRepeats,
+                setup: w => w.OpenRepeat(w.TodayTasks[1]));
+        }
+        // The tallest editor: a month that spans six weeks.
+        RenderOne(Path.Combine(dir, "repeat-editor-6weeks-dark.png"), false, 0x60CDFF, setup: w =>
+        {
+            var first = (int)System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
+            var m = DateOnly.FromDateTime(DateTime.Now).AddMonths(1);
+            m = new DateOnly(m.Year, m.Month, 1);
+            while (((int)m.DayOfWeek - first + 7) % 7 + DateTime.DaysInMonth(m.Year, m.Month) <= 35) m = m.AddMonths(1);
+            w.TodayTasks[3].Repeat = new Repeat(Repeat.Weekdays, m.AddDays(27));
+            w.OpenRepeat(w.TodayTasks[3]);
+        });
+        RenderOne(Path.Combine(dir, "repeat-editor-new-dark.png"), false, 0x60CDFF, setup: w => w.OpenRepeat(w.TodayTasks[3]));
+        RenderOne(Path.Combine(dir, "repeat-editor-text150-dark.png"), false, 0x60CDFF, data: SampleRepeats, textScale: 1.5,
+            setup: w => w.OpenRepeat(w.TodayTasks[1]));
+        RenderOne(Path.Combine(dir, "repeat-contrast-nightsky.png"), light: false, accent: 0, data: SampleRepeats,
+            contrast: new Theme.Contrast(0x000000, 0xFFFFFF, 0x8EE3F0, 0x263B50, 0xA6A6A6), setup: w => w.SetWaitingOpen(true));
+        RenderOne(Path.Combine(dir, "repeat-editor-contrast-nightsky.png"), light: false, accent: 0, data: SampleRepeats,
+            contrast: new Theme.Contrast(0x000000, 0xFFFFFF, 0x8EE3F0, 0x263B50, 0xA6A6A6), setup: w => w.OpenRepeat(w.TodayTasks[1]));
         foreach (var closed in new[] { false, true })
         {
             var png = new PngBitmapEncoder();
@@ -61,9 +84,20 @@ static class Screenshot
         }
     }
 
+    /// <summary>A task repeating on three days until a date, and two waiting for their day.</summary>
+    static void SampleRepeats(TaskStore store)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        int Bit(DateOnly d) => Repeat.Bit(d.DayOfWeek);
+        store.TodayItems[1].Text = "Study for the exam: chapter review";
+        store.TodayItems[1].Repeat = new Repeat(Bit(today) | Bit(today.AddDays(2)) | Bit(today.AddDays(4)), today.AddDays(18));
+        store.WaitingItems.Add(new TaskItem { Text = "Practice test", Repeat = new Repeat(Bit(today.AddDays(1)) | Bit(today.AddDays(5))) });
+        store.WaitingItems.Add(new TaskItem { Text = "Water the plants", Repeat = new Repeat(Bit(today.AddDays(3))) });
+    }
+
     static void RenderOne(string path, bool light, uint accent, bool history = false, bool many = false, double scrollTo = 0,
         bool pinned = false, double? height = null, bool carried = false, double textScale = 1, Theme.Contrast? contrast = null,
-        Action<MainWindow>? setup = null)
+        Action<MainWindow>? setup = null, Action<TaskStore>? data = null)
     {
         Theme.Apply(light, accent, contrast);
         TextSize.Apply(textScale);
@@ -106,6 +140,7 @@ static class Screenshot
             }
         }
 
+        data?.Invoke(store);
         var win = new MainWindow(store);
         if (pinned) win.SetPinned(true);
         win.FitToTextSize();

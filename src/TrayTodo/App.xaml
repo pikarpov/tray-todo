@@ -24,6 +24,7 @@
     <SolidColorBrush x:Key="MenuHoverFg" Color="#F3F3F3"/>
     <SolidColorBrush x:Key="ButtonHover" Color="#2D2D2D"/>
     <SolidColorBrush x:Key="ButtonHoverFg" Color="#F3F3F3"/>
+    <SolidColorBrush x:Key="ButtonBg" Color="#2D2D2D"/>
 
     <!-- Text sizes and the row alignments that depend on them, at 100%. TextSize.Apply() replaces
          these to follow Windows' text size setting. -->
@@ -34,6 +35,9 @@
     <Thickness x:Key="GlyphMargin">0,11,0,0</Thickness>
     <Thickness x:Key="DelMargin">0,5,0,0</Thickness>
     <Thickness x:Key="SinceMargin">6,8,0,0</Thickness>
+    <!-- The repeat editor's day buttons hold text, so they grow with it. -->
+    <sys:Double x:Key="ChipHeight">30</sys:Double>
+    <sys:Double x:Key="CalCell">26</sys:Double>
 
     <!-- Round checkbox-square, accent fill when checked -->
     <Style x:Key="TaskCheck" TargetType="CheckBox">

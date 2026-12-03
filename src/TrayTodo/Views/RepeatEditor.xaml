@@ -1,0 +1,212 @@
+<UserControl x:Class="TrayTodo.RepeatEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource Bg}" Foreground="{DynamicResource Fg}"
+             AutomationProperties.Name="Repeat">
+  <UserControl.Resources>
+    <!-- Keyboard focus: a ring in the text color, like Windows 11 controls. -->
+    <Style x:Key="FocusRing">
+      <Setter Property="Control.Template">
+        <Setter.Value>
+          <ControlTemplate>
+            <Border BorderBrush="{DynamicResource Fg}" BorderThickness="2" CornerRadius="6" Margin="-3"/>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- A day of the week: round, accent-filled when on. -->
+    <Style x:Key="DayChip" TargetType="ToggleButton">
+      <Setter Property="Height" Value="{DynamicResource ChipHeight}"/>
+      <Setter Property="Margin" Value="2,0"/>
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="FontSize" Value="{DynamicResource FontSmall}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="bg" CornerRadius="999" BorderThickness="1" BorderBrush="{DynamicResource Outline}" Background="Transparent">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bg" Property="Background" Value="{DynamicResource ButtonHover}"/>
+                <Setter Property="Foreground" Value="{DynamicResource ButtonHoverFg}"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="bg" Property="Background" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- A day in the month grid: accent-filled when it is the last day. -->
+    <Style x:Key="CalDay" TargetType="ToggleButton">
+      <Setter Property="Width" Value="{DynamicResource CalCell}"/>
+      <Setter Property="Height" Value="{DynamicResource CalCell}"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="FontSize" Value="{DynamicResource FontSmall}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="bg" CornerRadius="999" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="Tag" Value="today">
+                <Setter TargetName="bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bg" Property="Background" Value="{DynamicResource ButtonHover}"/>
+                <Setter Property="Foreground" Value="{DynamicResource ButtonHoverFg}"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="bg" Property="Background" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource FgDone}"/>
+                <Setter Property="Cursor" Value="Arrow"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Dialog buttons, Windows 11 style: accent-filled for the main action, subtle for the other. -->
+    <Style x:Key="DialogButton" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="Background" Value="{DynamicResource ButtonBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource TipBorder}"/>
+      <Setter Property="MinWidth" Value="80"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bg" CornerRadius="4" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="14,5">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bg" Property="Opacity" Value="0.88"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="bg" Property="Opacity" Value="0.75"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="bg" Property="Background" Value="{DynamicResource RowHover}"/>
+                <Setter TargetName="bg" Property="BorderBrush" Value="{DynamicResource RowHover}"/>
+                <Setter Property="Foreground" Value="{DynamicResource FgDone}"/>
+                <Setter Property="Cursor" Value="Arrow"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource DialogButton}">
+      <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+      <Setter Property="Background" Value="{DynamicResource Accent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <!-- The small accent links ("Every day", "No end date"), focusable here. -->
+    <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource TextButton}">
+      <Setter Property="Focusable" Value="True"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+    </Style>
+    <Style x:Key="SectionLabel" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource FontSmall}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource FgMuted}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <!-- Header, like the main view's: what is being set up -->
+    <DockPanel Margin="18,14,10,8">
+      <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="12"
+              VerticalAlignment="Top" ToolTip="Cancel (Esc)" AutomationProperties.Name="Cancel" Click="Cancel_Click"/>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock Text="Repeat" FontSize="{DynamicResource FontTitle}" FontWeight="SemiBold"
+                   FontFamily="Segoe UI Variable Display, Segoe UI"/>
+        <TextBlock x:Name="TaskText" FontSize="{DynamicResource FontSmall}" Foreground="{DynamicResource FgMuted}"
+                   TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+      </StackPanel>
+    </DockPanel>
+
+    <ScrollViewer Grid.Row="1" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="18,2,18,4">
+        <!-- Days of the week -->
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,-8,0">
+            <Button Style="{StaticResource LinkButton}" Content="Every day" Click="EveryDay_Click"/>
+            <Button Style="{StaticResource LinkButton}" Content="Weekdays" Click="Weekdays_Click"/>
+          </StackPanel>
+          <TextBlock Text="On these days" Style="{StaticResource SectionLabel}"/>
+        </DockPanel>
+        <UniformGrid x:Name="DayChips" Rows="1" Margin="-2,6,-2,0" AutomationProperties.Name="Days of the week"/>
+
+        <!-- Optional last day -->
+        <DockPanel Margin="0,12,0,0">
+          <Button x:Name="NoEndButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="No end date"
+                  Margin="0,0,-8,0" Click="NoEnd_Click"/>
+          <TextBlock Text="Until (optional)" Style="{StaticResource SectionLabel}"/>
+        </DockPanel>
+        <DockPanel Margin="0,4,0,0">
+          <Button x:Name="NextMonth" DockPanel.Dock="Right" Style="{StaticResource IconButton}"
+                  Focusable="True" FocusVisualStyle="{StaticResource FocusRing}" Content="&#xE76C;"
+                  FontSize="11" Width="28" Height="26" ToolTip="Next month" AutomationProperties.Name="Next month"
+                  Click="NextMonth_Click"/>
+          <Button x:Name="PrevMonth" DockPanel.Dock="Right" Style="{StaticResource IconButton}"
+                  Focusable="True" FocusVisualStyle="{StaticResource FocusRing}" Content="&#xE76B;"
+                  FontSize="11" Width="28" Height="26" ToolTip="Previous month" AutomationProperties.Name="Previous month"
+                  Click="PrevMonth_Click"/>
+          <TextBlock x:Name="MonthText" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0,0,0"/>
+        </DockPanel>
+        <UniformGrid x:Name="DayNames" Rows="1" Columns="7"/>
+        <!-- Tab enters the month once; the arrow keys move between days. -->
+        <UniformGrid x:Name="MonthGrid" Columns="7" AutomationProperties.Name="Last day"
+                     KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained"/>
+
+        <!-- In words, so it's clear what Save will do -->
+        <TextBlock x:Name="SummaryText" Margin="0,6,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+          <Run x:Name="Summary"/> <Run x:Name="NextText" Foreground="{DynamicResource FgMuted}"/>
+        </TextBlock>
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="2" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="18,10,18,12">
+      <DockPanel>
+        <Button x:Name="StopButton" Style="{StaticResource LinkButton}" Content="Stop repeating" Margin="-8,0,0,0"
+                AutomationProperties.HelpText="Makes it a one-off task again, which can then be deleted"
+                VerticalAlignment="Center" Click="Stop_Click"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Style="{StaticResource DialogButton}" Content="Cancel" Click="Cancel_Click"/>
+          <Button x:Name="SaveButton" Style="{StaticResource AccentButton}" Content="Save" Margin="8,0,0,0"
+                  Click="Save_Click"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </Grid>
+</UserControl>

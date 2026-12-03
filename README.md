@@ -17,6 +17,7 @@ like the Wi-Fi and volume flyouts. Type your tasks and tick them off. Click away
 - **Nothing hidden:** when a long list has more above or below, the edge fades out with a small arrow you can click to scroll.
 - **Daily rollover:** unfinished tasks move to the next day. Finished ones stay crossed off under the day you did them.
 - **History:** finished tasks grouped by date. Untick one to bring it back.
+- **Repeating tasks:** right-click a task (or press `Ctrl+R`) and pick the days it comes back on, with an optional last day. Each day you finish it is kept in History. Missed days don't pile up. On its off days it waits under "Repeating, not today". Stop repeating before deleting it.
 - **Pin:** the pin button keeps the popup open on top while you work in other windows. Drag its title to move it
   anywhere. Esc or the tray icon still closes it, and it opens in its corner again next time.
 - **Native look:** follows Windows light/dark mode and your accent color.

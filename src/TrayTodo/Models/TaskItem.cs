@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace TrayTodo;
@@ -51,6 +52,27 @@ public sealed class TaskItem : INotifyPropertyChanged
 
     public bool Carried => _since != null;
 
+    Repeat? _repeat;
+
+    /// <summary>For a repeating task: on which days it comes back. Null for a one-off task.</summary>
+    public Repeat? Repeat
+    {
+        get => _repeat;
+        set
+        {
+            if (_repeat == value) return;
+            _repeat = value;
+            Raise();
+            Raise(nameof(Repeats));
+            Raise(nameof(RepeatText));
+        }
+    }
+
+    public bool Repeats => _repeat != null;
+
+    /// <summary>"Repeats Mon, Wed until Sat, Dec 20", for the repeat button's tooltip and screen readers.</summary>
+    public string RepeatText => _repeat is { } r ? r.Sentence(CultureInfo.CurrentCulture) : "";
+
     bool _dragging;
 
     /// <summary>UI-only: this row is being dragged. Not saved.</summary>
@@ -66,7 +88,8 @@ public sealed class TaskItem : INotifyPropertyChanged
     }
 
     /// <summary>What a screen reader announces for the row.</summary>
-    public override string ToString() => IsEmpty ? "Add a task" : Done ? Text + ", done" : Text;
+    public override string ToString() =>
+        IsEmpty ? "Add a task" : Text + (Done ? ", done" : "") + (Repeats ? ", r" + RepeatText[1..] : "");
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
